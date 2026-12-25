@@ -233,6 +233,8 @@ function irregularPuzzle(seed) {
 // Shuffle the two SVG lists independently. Neither the node labels nor
 // the sequence or direction of the lines should reveal construction order.
 function makePuzzle(seed) {
+    const challenge = challengeBoards[seed];
+    if (challenge) return {...challenge, locked: new Set(challenge.locked)};
     // The zero suffix is checked for every level as a bounded fallback.
     const graph = irregularPuzzle(seed) ?? irregularPuzzle(seed.slice(0, 2) + "00000000");
     const random = generator(parseInt(seed.slice(2), 16) ^ 0x6c8e9cf5);
@@ -245,13 +247,60 @@ function makePuzzle(seed) {
     const edges = shuffle(graph.edges, random).map(([a,b]) =>
         random() < 0.5 ? [index[a], index[b]] : [index[b], index[a]]);
 
-    return {level: graph.level, start, edges, locked};
+    const discs = [];
+    if (seed === "20decaf001") {
+        // Round 1 pins four interior vertices. The old hull is free to move.
+        locked.clear();
+        for (const [i,x,y] of [[22,274,319], [13,443,339], [37,468,515], [30,276,457]]) {
+            locked.add(i);
+            start[i] = {x,y};
+        }
+        // These circles fit inside open faces of a verified planar drawing.
+        discs.push({x:424,y:524,r:23}, {x:580,y:292,r:19},
+                   {x:548,y:380,r:17}, {x:324,y:212,r:16});
+    }
+    const docks = [];
+    if (seed === "20decaf002") {
+        locked.clear();
+        for (const [i,x,y] of [[14,313,292], [21,499,330], [36,485,565], [32,257,429]]) {
+            locked.add(i);
+            start[i] = {x,y};
+        }
+        discs.push({x:308,y:440,r:23}, {x:388,y:192,r:19},
+                   {x:352,y:520,r:17}, {x:504,y:268,r:16});
+        // Attach two tetrahedral subgraphs along boundary edges. The shared
+        // edges become chords and their endpoints separate the graph.
+        for (const [a,b,y] of [[24,25,366], [19,11,434]]) {
+            const c = start.length, d = c + 1;
+            start.push({x:366,y}, {x:434,y});
+            edges.push([a,c], [b,c], [a,d], [b,d], [c,d]);
+        }
+        // More landing sites than nodes. No site is assigned to a specific node.
+        for (const [x,y] of [
+            [83,604], [87,344], [108,220], [127,508], [162,279], [205,450], [211,718], [217,329],
+            [229,507], [252,264], [266,361], [279,638], [293,141], [298,239], [313,508], [327,386],
+            [348,577], [353,456], [382,231], [391,45], [392,327], [399,412], [401,115], [402,692],
+            [402,498], [408,597], [410,755], [414,548], [448,212], [459,290], [471,378], [478,468],
+            [503,672], [521,162], [524,432], [525,482], [541,375], [541,530], [543,254], [558,80],
+            [577,324], [584,450], [591,394], [614,654], [638,521], [661,297], [704,575], [708,376]
+        ]) docks.push({x,y});
+    }
+    return {level: graph.level, start, edges, locked, discs, docks};
+}
+
+function hitsDisc(a, b, disc) {
+    // Clamp the projection to the segment so both endpoints count too.
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const projection = ((disc.x - a.x) * dx + (disc.y - a.y) * dy) / (dx*dx + dy*dy);
+    const t = Math.max(0, Math.min(1, projection));
+    return Math.hypot(a.x + t*dx - disc.x, a.y + t*dy - disc.y) < disc.r;
 }
 
 // Interface
 const element = id => document.getElementById(id);
 const board = element("board");
-const saveKey = "tangled-v1";
+// Interior locks require a separate save from the original board.
+const saveKey = "tangled-ai-mode";
 let seed, puzzle, points, moves, drag, solved;
 
 function save() {
@@ -302,6 +351,14 @@ function loadPuzzle() {
     element("lines").replaceChildren();
     element("nodes").replaceChildren();
     element("locks").replaceChildren();
+    element("discs").replaceChildren();
+    element("docks").replaceChildren();
+    for (const {x,y} of puzzle.docks) {
+        addShape("docks", "circle", {cx:x, cy:y, r:15, style:"fill:#193c42;stroke:#73ecae;stroke-width:2.5"});
+    }
+    for (const {x,y,r} of puzzle.discs) {
+        addShape("discs", "circle", {cx:x, cy:y, r, style:"fill:#853ec6;stroke:#e6b8ff;stroke-width:2"});
+    }
     for (const edge of puzzle.edges) addShape("lines", "line", {});
     points.forEach((point, i) => {
         if (puzzle.locked.has(i)) {
@@ -321,11 +378,37 @@ function loadPuzzle() {
 
 function render() {
     const {count, marked} = crossings(points, puzzle.edges);
-    solved = count === 0 && !drag;
+    let blocked = 0;
+    puzzle.edges.forEach(([a,b], i) => {
+        if (puzzle.discs.some(disc => hitsDisc(points[a], points[b], disc))) {
+            blocked++;
+            marked.add(i);
+        }
+    });
+    const occupied = new Set();
+    let undocked = 0;
+    if (puzzle.docks.length) {
+        points.forEach((p,i) => {
+            if (puzzle.locked.has(i)) return;
+            const spot = puzzle.docks.find(d => distance(p,d) <= 15);
+            if (!spot || occupied.has(spot)) undocked++;
+            else occupied.add(spot);
+        });
+    }
+    const stretched = new Set();
+    if (puzzle.band) {
+        const [min, max] = puzzle.band;
+        puzzle.edges.forEach(([a,b], i) => {
+            const length = distance(points[a],points[b]);
+            if (length < min || length > max) stretched.add(i);
+        });
+    }
+    solved = count === 0 && blocked === 0 && undocked === 0 && !stretched.size && !drag;
     document.body.classList.toggle("won", solved);
     puzzle.edges.forEach(([a,b], i) => {
         const line = element("lines").children[i];
         line.classList.toggle("cross", marked.has(i));
+        line.style.stroke = stretched.has(i) ? "#ffb34f" : "";
         line.setAttribute("x1", points[a].x);
         line.setAttribute("x2", points[b].x);
         line.setAttribute("y1", points[a].y);
@@ -354,6 +437,13 @@ function render() {
     element("next").textContent = puzzle.level === levels.length ? "Play again" : "Next level →";
     element("message").textContent = solved
         ? "Untangled! You cleared every crossing in " + moves.length + (moves.length === 1 ? " move." : " moves.")
+        : puzzle.band
+        ? "Untangle all lines, avoid purple discs and place each blue node in its own green ring. Orange lines must be " +
+          puzzle.band.join("–") + " units long. Wrong length: " + stretched.size + " · Undocked: " + undocked + " · Blocked: " + blocked
+        : puzzle.docks.length
+        ? "Untangle the lines and avoid purple discs. Center each blue node in a different green ring. Spare rings are OK. Undocked: " + undocked + " · Blocked lines: " + blocked
+        : puzzle.discs.length
+        ? "Gold nodes are locked. Untangle all lines and keep them clear of the purple discs. Blocked lines: " + blocked
         : puzzle.locked.size
         ? "Gold nodes are locked. Move the blue nodes until no lines cross."
         : "Drag the nodes until no lines cross. Or use Tab to select a node and arrow keys to move it.";
