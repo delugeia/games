@@ -365,6 +365,17 @@ function loadPuzzle() {
             transform:"translate(" + x + " " + y + ")", fill:"#ffdf68"
         });
     }
+    puzzle.margins?.forEach((targets, axis) => {
+        targets.forEach((target,k) => {
+            const coordinate = 67 + 74 * k;
+            addShape("discs","text", {
+                id: "target-" + axis + "-" + k,
+                x: axis ? 25 : coordinate, y: axis ? coordinate : 25,
+                "text-anchor":"middle", "dominant-baseline":"central",
+                "font-size":24, "font-weight":700, "pointer-events":"none"
+            }).textContent = target;
+        });
+    });
     for (const edge of puzzle.edges) addShape("lines", "line", {});
     for (const [i,kind] of Object.entries(puzzle.bends ?? {})) {
         addShape("locks", "path", {
@@ -457,7 +468,19 @@ function render() {
     const diagonals = puzzle.diagonals === undefined ? 0 : puzzle.edges.filter(([a,b]) =>
         sites[a] && sites[b] && sites[a].x !== sites[b].x && sites[a].y !== sites[b].y).length;
     const rightQuota = puzzle.diagonals === undefined || diagonals === puzzle.diagonals;
-    solved = !count && !blocked && !undocked && !stretched.size && !wrongBends.size && !misplaced && rightQuota && !drag;
+    // Count each ring once, including when a second node overlaps it.
+    let missedTargets = 0;
+    puzzle.margins?.forEach((targets, axis) => {
+        const totals = targets.map(() => 0);
+        for (const spot of occupied) totals[((axis ? spot.y : spot.x) - 67) / 74]++;
+        targets.forEach((target,k) => {
+            const actual = totals[k];
+            if (actual !== target) missedTargets++;
+            element("target-" + axis + "-" + k).setAttribute("fill",
+                actual === target ? "#53edb5" : actual < target ? "#f1f6ff" : "#ff7099");
+        });
+    });
+    solved = !count && !blocked && !undocked && !stretched.size && !wrongBends.size && !misplaced && rightQuota && !missedTargets && !drag;
     document.body.classList.toggle("won", solved);
     puzzle.edges.forEach(([a,b], i) => {
         const line = element("lines").children[i];
@@ -496,7 +519,8 @@ function render() {
     element("message").textContent = solved
         ? "Untangled! You cleared every crossing in " + moves.length + (moves.length === 1 ? " move." : " moves.")
         : puzzle.stars
-        ? "Make one uncrossed loop with stars fully inside and purple discs outside. One ring per blue node, 20 spare. I = straight, L = right angle. Orange = outside " +
+        ? (puzzle.margins ? "Numbers give occupied rings per column and row. Green = met, pink = over. " : "") +
+          "Make one uncrossed loop with stars fully inside and purple discs outside. One ring per blue node, 20 spare. I = straight, L = right angle. Orange = outside " +
           puzzle.band.join("–") + " units. " +
           (puzzle.diagonals === undefined ? "" : "Diagonals: " + diagonals + " of exactly " + puzzle.diagonals + ". ") + "Wrong sides: " +
           misplaced + " · Pink bends: " + wrongBends.size + " · Lengths: " + stretched.size + " · Undocked: " + undocked + " · Blocked: " + blocked
