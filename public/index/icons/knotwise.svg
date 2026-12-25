@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 50" shape-rendering="crispEdges">
+  <rect width="60" height="50" fill="#191638"/>
+  <path fill="#29204e" d="M0 8H8V0H52V8H60V42H52V50H8V42H0Z"/>
+  <g fill="none" stroke-linejoin="bevel">
+    <path stroke="#100f2c" stroke-width="10" d="M9 25L25 9H35L51 25L35 41H25Z"/>
+    <path stroke="#59efdf" stroke-width="5" d="M9 25L25 9H35L51 25L35 41H25Z"/>
+    <path stroke="#100f2c" stroke-width="9" d="M12 11L41 40H49V32L27 10M12 39L41 10H49"/>
+    <path stroke="#ffb84d" stroke-width="5" d="M12 11L41 40H49V32L27 10M12 39L41 10H49"/>
+    <path stroke="#100f2c" stroke-width="9" d="M22 21L32 31M13 29L20 36"/>
+    <path stroke="#ffb84d" stroke-width="5" d="M21 20L33 32"/>
+    <path stroke="#59efdf" stroke-width="5" d="M12 28L22 38"/>
+  </g>
+  <g fill="#fff8cd" stroke="#ffb84d" stroke-width="2">
+    <path d="M8 7H16V15H8Z M8 35H16V43H8Z M45 6H53V14H45Z"/>
+  </g>
+</svg>

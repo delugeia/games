@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Knotwise</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="game.js"></script>
+</head>
+<body>
+  <a href="/">← Games</a>
+  <main>
+    <header>
+      <h1><svg viewBox="0 0 48 48" aria-hidden="true">
+        <path stroke="#49e9ff" d="M9 11L39 37H9L39 11Z"/>
+        <path stroke="#ff758b" d="M16 31L32 17"/>
+        <circle cx="9" cy="11" r="4"/><circle cx="39" cy="11" r="4"/>
+        <circle cx="9" cy="37" r="4"/><circle cx="39" cy="37" r="4"/>
+      </svg>Knotwise</h1>
+      <button id="copy" title="Copy puzzle link">
+        <code id="seed"></code>
+        <svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="3"/><path d="M5 16H4Q2 16 2 14V5Q2 2 5 2H14Q16 2 16 5"/></svg>
+        <span>Copy link</span>
+      </button>
+      <button id="choose" title="Game selection" aria-label="Game selection" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2 2h5v5H2z M9.5 2h5v5h-5z M17 2h5v5h-5z
+                   M2 9.5h5v5H2z M9.5 9.5h5v5h-5z M17 9.5h5v5h-5z
+                   M2 17h5v5H2z M9.5 17h5v5h-5z M17 17h5v5h-5z"/>
+        </svg>
+      </button>
+      <button id="settings" title="Settings" aria-label="Settings" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M10 2h4l.5 2.5 2.4 1.4 2.5-.8 2 3.5-1.9 1.9v3l1.9 1.9-2 3.5-2.5-.8-2.4 1.4L14 22h-4l-.5-2.5-2.4-1.4-2.5.8-2-3.5 1.9-1.9v-3L2.6 8.6l2-3.5 2.5.8 2.4-1.4Z"/>
+          <circle cx="12" cy="12" r="3.4"/>
+        </svg>
+      </button>
+    </header>
+    <section>
+      <div class="stats">
+        <div>Level <b id="level"></b> <small id="difficulty"></small></div>
+        <div>Nodes <b id="nodeCount"></b></div>
+        <div>Crossings <b id="count"></b></div>
+        <div>Moves <b id="moves"></b></div>
+      </div>
+      <svg id="board" viewBox="0 0 800 800" aria-label="Puzzle board">
+        <defs>
+          <radialGradient id="orb" cx=".36" cy=".24" r=".8">
+            <stop stop-color="#d6ffff"/><stop offset=".4" stop-color="#52ecff"/><stop offset="1" stop-color="#00a4cf"/>
+          </radialGradient>
+        </defs>
+        <g id="lines"></g>
+        <g id="nodes"></g>
+        <g id="locks" aria-hidden="true"></g>
+      </svg>
+    </section>
+    <div class="actions">
+      <button id="undo"><svg viewBox="0 0 24 24"><path d="M9 4L3 10L9 16M3 10H14Q21 10 21 20"/></svg>Undo</button>
+      <button id="restart"><svg viewBox="0 0 24 24"><path d="M4 4V10H10M4 10A8.5 8.5 0 1 1 5 17"/></svg>Restart</button>
+      <button id="new"><svg viewBox="0 0 24 24"><path d="M3 6C12 6 12 18 20 18M17 15L20 18L17 21M3 18Q7 18 9 15M14 9Q16 6 20 6M17 3L20 6L17 9"/></svg>New puzzle</button>
+      <button id="next" hidden>Next level →</button>
+    </div>
+    <p id="message" role="status"></p>
+  </main>
+  <dialog id="options" aria-labelledby="settingsTitle">
+    <div class="row">
+      <h2 id="settingsTitle">Settings</h2>
+      <button id="close" aria-label="Close settings">×</button>
+    </div>
+    <svg id="preview" viewBox="0 0 320 68" aria-hidden="true">
+      <line x1="42" y1="34" x2="160" y2="34"/>
+      <line class="cross" x1="160" y1="34" x2="278" y2="34"/>
+      <circle cx="42" cy="34"/><circle cx="160" cy="34"/><circle cx="278" cy="34"/>
+    </svg>
+    <label for="size">Node size <output id="sizeValue" for="size"></output></label>
+    <input id="size" type="range" min="50" max="200" step="10" value="100">
+    <label for="weight">Line thickness <output id="weightValue" for="weight"></output></label>
+    <input id="weight" type="range" min="50" max="200" step="10" value="100">
+    <div class="row">
+      <label for="indicators"><input id="indicators" type="checkbox" checked> Crossing indicators</label>
+      <button id="defaults">Reset sizes</button>
+    </div>
+    <button id="done">Done</button>
+  </dialog>
+  <dialog id="selection" aria-labelledby="selectionTitle">
+    <div class="row">
+      <h2 id="selectionTitle">Game selection</h2>
+      <button id="closeSelection" aria-label="Close game selection">×</button>
+    </div>
+    <form id="startPuzzle">
+      <label for="startLevel">Starting level</label>
+      <select id="startLevel"></select>
+      <label for="seedInput">Seed</label>
+      <div class="row">
+        <input id="seedInput" required autocomplete="off" spellcheck="false">
+        <button type="button" id="randomize" title="Randomize seed" aria-label="Randomize seed">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v7h7M3 10a9 9 0 1 1 1 7"/></svg>
+        </button>
+      </div>
+      <button id="start">Start new puzzle</button>
+    </form>
+  </dialog>
+</body>
+</html>
