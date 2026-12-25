@@ -466,12 +466,17 @@ function render() {
         if (bendKind(Number(i)) !== kind) wrongBends.add(Number(i));
     }
     for (const [a,b] of puzzle.pairs ?? []) {
-        if (bendKind(a) !== bendKind(b)) {
+        const match = puzzle.aligned
+            ? sites[a] && sites[b] && (sites[a].x === sites[b].x || sites[a].y === sites[b].y)
+            : bendKind(a) === bendKind(b);
+        if (!match) {
             wrongBends.add(a);
             wrongBends.add(b);
         }
     }
     let misplaced = 0;
+    const pockets = puzzle.pockets === undefined ? 0 :
+        puzzle.docks.filter(spot => !occupied.has(spot) && insideLoop(spot)).length;
     if (puzzle.stars) {
         for (const star of puzzle.stars) {
             const touching = puzzle.edges.some(([a,b]) => hitsDisc(points[a], points[b], {...star,r:10}));
@@ -496,7 +501,8 @@ function render() {
                 actual === target ? "#53edb5" : actual < target ? "#f1f6ff" : "#ff7099");
         });
     });
-    solved = !count && !blocked && !undocked && !stretched.size && !wrongBends.size && !misplaced && rightQuota && !missedTargets && !drag;
+    const rightPockets = puzzle.pockets === undefined || pockets === puzzle.pockets;
+    solved = !count && !blocked && !undocked && !stretched.size && !wrongBends.size && !misplaced && rightQuota && rightPockets && !missedTargets && !drag;
     document.body.classList.toggle("won", solved);
     puzzle.edges.forEach(([a,b], i) => {
         const line = element("lines").children[i];
@@ -536,12 +542,14 @@ function render() {
     element("message").textContent = solved
         ? "Untangled! You cleared every crossing in " + moves.length + (moves.length === 1 ? " move." : " moves.")
         : puzzle.stars
-        ? (puzzle.pairs ? "Matching node numbers need the same bend type (straight, right angle, or oblique). " : "") +
+        ? (puzzle.aligned ? "Matching numbers must share a row or column. " :
+           puzzle.pairs ? "Matching node numbers need the same bend type (straight, right angle, or oblique). " : "") +
+          (puzzle.pockets === undefined ? "" : "Empty ring centers inside: " + pockets + " of exactly " + puzzle.pockets + ". ") +
           (puzzle.margins ? "Border numbers count occupied rings per column and row. Green = met, pink = over. " : "") +
           "Make one uncrossed loop with stars fully inside and purple discs outside. One ring per blue node, 20 spare. I = straight, L = right angle. Orange = outside " +
           puzzle.band.join("–") + " units. " +
           (puzzle.diagonals === undefined ? "" : "Diagonals: " + diagonals + " of exactly " + puzzle.diagonals + ". ") + "Wrong sides: " +
-          misplaced + " · Pink bends: " + wrongBends.size + " · Lengths: " + stretched.size + " · Undocked: " + undocked + " · Blocked: " + blocked
+          misplaced + " · Pink nodes: " + wrongBends.size + " · Lengths: " + stretched.size + " · Undocked: " + undocked + " · Blocked: " + blocked
         : puzzle.bends
         ? "Fill the rings without crossings or purple hits. I = straight, L = right angle, blank = either. Pink rim = wrong bend. Orange = outside 68–102 units. Bends: " +
           wrongBends.size + " · Lengths: " + stretched.size + " · Undocked: " + undocked + " · Blocked: " + blocked
