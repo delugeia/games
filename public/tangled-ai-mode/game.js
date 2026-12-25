@@ -383,6 +383,14 @@ function loadPuzzle() {
             style: "fill:none;stroke:#061730;stroke-width:3;stroke-linecap:round"
         });
     }
+    puzzle.pairs?.forEach((pair,k) => {
+        for (const i of pair) {
+            addShape("locks","text", {
+                id:"pair-" + i, "text-anchor":"middle", "dominant-baseline":"central",
+                fill:"#09162c", "font-size":13, "font-weight":800
+            }).textContent = k+1;
+        }
+    });
     points.forEach((point, i) => {
         if (puzzle.locked.has(i)) {
             addShape("nodes", "circle", {class: "locked", "aria-label": "Locked node " + (i+1)});
@@ -402,12 +410,14 @@ function loadPuzzle() {
 }
 
 // Allow about 20 degrees of slack so pointer placement needn't be exact.
-function bendFits(i, kind) {
+function bendKind(i) {
     const [a,b] = puzzle.edges.filter(pair => pair.includes(i))
         .map(pair => points[pair.find(j => j !== i)]);
     const p = points[i];
     const cosine = ((a.x-p.x)*(b.x-p.x) + (a.y-p.y)*(b.y-p.y)) / (distance(p,a)*distance(p,b));
-    return kind === "I" ? cosine <= -0.94 : Math.abs(cosine) <= 0.34;
+    if (cosine <= -0.94) return "I";
+    if (Math.abs(cosine) <= 0.34) return "L";
+    return "oblique";
 }
 
 // A ray from a point inside a simple loop meets its boundary an odd
@@ -453,7 +463,13 @@ function render() {
     }
     const wrongBends = new Set();
     for (const [i,kind] of Object.entries(puzzle.bends ?? {})) {
-        if (!bendFits(Number(i), kind)) wrongBends.add(Number(i));
+        if (bendKind(Number(i)) !== kind) wrongBends.add(Number(i));
+    }
+    for (const [a,b] of puzzle.pairs ?? []) {
+        if (bendKind(a) !== bendKind(b)) {
+            wrongBends.add(a);
+            wrongBends.add(b);
+        }
     }
     let misplaced = 0;
     if (puzzle.stars) {
@@ -501,8 +517,9 @@ function render() {
             if (i !== j) radius = Math.min(radius, distance(points[i], other) / 2 - 1.5);
         });
         node.setAttribute("r", radius);
-        if (puzzle.bends?.[i]) {
-            element("bend" + i).setAttribute("transform", "translate(" + x + " " + y + ") scale(" + radius / 10 + ")");
+        const symbol = puzzle.bends?.[i] ? element("bend" + i) : puzzle.pairs && element("pair-" + i);
+        if (symbol) {
+            symbol.setAttribute("transform", "translate(" + x + " " + y + ") scale(" + radius / 10 + ")");
             node.style.stroke = wrongBends.has(i) ? "#ff7099" : "";
         }
         if (puzzle.locked.has(i)) {
@@ -519,7 +536,8 @@ function render() {
     element("message").textContent = solved
         ? "Untangled! You cleared every crossing in " + moves.length + (moves.length === 1 ? " move." : " moves.")
         : puzzle.stars
-        ? (puzzle.margins ? "Numbers give occupied rings per column and row. Green = met, pink = over. " : "") +
+        ? (puzzle.pairs ? "Matching node numbers need the same bend type (straight, right angle, or oblique). " : "") +
+          (puzzle.margins ? "Border numbers count occupied rings per column and row. Green = met, pink = over. " : "") +
           "Make one uncrossed loop with stars fully inside and purple discs outside. One ring per blue node, 20 spare. I = straight, L = right angle. Orange = outside " +
           puzzle.band.join("–") + " units. " +
           (puzzle.diagonals === undefined ? "" : "Diagonals: " + diagonals + " of exactly " + puzzle.diagonals + ". ") + "Wrong sides: " +
