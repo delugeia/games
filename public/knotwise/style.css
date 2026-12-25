@@ -2,7 +2,7 @@
 body {
     margin: 0;
     min-height: 100vh;
-    background: radial-gradient(ellipse at 50% 30%, #132444, #080e20 68%);
+    background: radial-gradient(ellipse at 50% 30%, #242049, #0c0b20 68%);
     color: #f1f6ff;
     font: 16px system-ui, sans-serif;
 }
@@ -45,7 +45,7 @@ small { color: #70eaff; background: #19415a; padding: 4px 10px; border-radius: 2
 #board {
     display: block;
     width: 100%; aspect-ratio: 1;
-    background: radial-gradient(ellipse, #13243f, #0b152b);
+    background: radial-gradient(ellipse, #192543, #0d142c);
     user-select: none; touch-action: none;
 }
 line { stroke: #72baff; stroke-width: calc(2.6 * var(--weight, 1)) }
@@ -67,7 +67,7 @@ body:not(.plain) .cross { stroke: #ff6982; stroke-dasharray: 10 4 }
 @keyframes pulse { 50% { stroke-width: 10; filter: drop-shadow(0 0 16px #45ffbd) } }
 @media (prefers-reduced-motion: reduce) { .won #nodes circle { animation: none } }
 .actions { margin-top: 18px }
-#new, #next { margin-left: auto; color: #062036; border-color: transparent; background: #63e9fb }
+#new, #next { margin-left: auto; color: #062036; border-color: transparent; background: #66efda }
 #next { background: #63f2bb }
 p { text-align: center; color: #acbdd9; font-size: 14px; padding: 0 8px 12px }
 @media (max-width: 620px), (max-height: 850px) {
@@ -144,3 +144,33 @@ label[for=indicators] { margin: 0; cursor: pointer }
     #copy svg { display: none }
     code { padding: 0; border: none }
 }
+#levelNote { color: #acd2e4; font-size: 14px; margin: 7px 0 14px }
+#guide { margin: 12px 0 0; border-radius: 10px; background: #13243f }
+#guide summary { cursor: pointer; padding: 10px 14px; color: #83ebfb; font-size: 14px }
+#guide summary span { float: right; color: #c3d1ef }
+#ruleList { padding: 0 25px 14px 34px; margin: 0; font-size: 14px; line-height: 1.55 }
+#ruleList li + li { margin-top: 5px }
+main:has(#guide:not([hidden])) { width: min(94%, 850px, max(490px, 100svh - 384px)) }
+
+
+#guide summary { color: #73f6de; font-weight: 600 }
+#guide #phase { float: none; margin-left: 9px; font-weight: 400 }
+#intro { margin: 10px auto; padding: 0 4px; color: #dbe5ff; line-height: 1.4 }
+#track { display: flex; gap: 4px; margin: 5px 6px }
+#track span { flex: 1; height: 4px; border-radius: 3px; background: #374361 }
+#track span:nth-child(5) { margin-right: 8px }
+#track .cleared { background: #59edba }
+#track .current { background: #ffc56e }
+#message { line-height: 1.45; margin: 0; padding: 7px 10px; background: #101d35; font-size: 13px; font-variant-numeric: tabular-nums; text-wrap: balance }
+#message:empty { display: none }
+#board .jump { stroke-width: calc(7 * var(--weight,1)) }
+#board .jump.cross { stroke-dasharray: 15 5 }
+@media (max-width: 540px) {
+    header { gap: 5px; margin-bottom: 10px }
+    h1 { font-size: 24px }
+    #copy { padding: 0 6px; gap: 5px }
+    code { font-size: 12px; padding-right: 6px }
+    #intro { font-size: 13px }
+}
+@media (max-width: 410px) { h1 svg { display: none } }
+@media (max-width: 355px) { h1 { font-size: 21px } code { padding: 0 } }

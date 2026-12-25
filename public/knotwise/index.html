@@ -4,8 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Knotwise</title>
-  <link rel="stylesheet" href="style.css">
-  <script defer src="game.js"></script>
+  <link rel="stylesheet" href="style.css?v=2">
+  <script defer src="rules.js?v=2"></script>
+  <script defer src="game.js?v=2"></script>
 </head>
 <body>
   <a href="/">← Games</a>
@@ -36,19 +37,28 @@
         </svg>
       </button>
     </header>
+    <details id="guide">
+      <summary><strong id="topic"></strong> <span id="phase"></span> <span>Rules</span></summary>
+      <ul id="ruleList"></ul>
+    </details>
+    <div id="track" aria-hidden="true"></div>
+    <p id="intro"></p>
     <section>
       <div class="stats">
-        <div>Level <b id="level"></b> <small id="difficulty"></small></div>
+        <div>Level <b id="level"></b></div>
         <div>Nodes <b id="nodeCount"></b></div>
         <div>Crossings <b id="count"></b></div>
         <div>Moves <b id="moves"></b></div>
       </div>
+      <p id="message" role="status"></p>
       <svg id="board" viewBox="0 0 800 800" aria-label="Puzzle board">
         <defs>
           <radialGradient id="orb" cx=".36" cy=".24" r=".8">
             <stop stop-color="#d6ffff"/><stop offset=".4" stop-color="#52ecff"/><stop offset="1" stop-color="#00a4cf"/>
           </radialGradient>
         </defs>
+        <g id="discs"></g>
+        <g id="docks"></g>
         <g id="lines"></g>
         <g id="nodes"></g>
         <g id="locks" aria-hidden="true"></g>
@@ -60,7 +70,6 @@
       <button id="new"><svg viewBox="0 0 24 24"><path d="M3 6C12 6 12 18 20 18M17 15L20 18L17 21M3 18Q7 18 9 15M14 9Q16 6 20 6M17 3L20 6L17 9"/></svg>New puzzle</button>
       <button id="next" hidden>Next level →</button>
     </div>
-    <p id="message" role="status"></p>
   </main>
   <dialog id="options" aria-labelledby="settingsTitle">
     <div class="row">
@@ -88,8 +97,11 @@
       <button id="closeSelection" aria-label="Close game selection">×</button>
     </div>
     <form id="startPuzzle">
+      <label for="startChapter">Chapter</label>
+      <select id="startChapter"></select>
       <label for="startLevel">Starting level</label>
-      <select id="startLevel"></select>
+      <select id="startLevel" aria-describedby="levelNote"></select>
+      <div id="levelNote"></div>
       <label for="seedInput">Seed</label>
       <div class="row">
         <input id="seedInput" required autocomplete="off" spellcheck="false">

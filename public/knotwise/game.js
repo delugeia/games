@@ -1,262 +1,13 @@
 "use strict";
 
-// The first byte is the level. The next four bytes select the puzzle.
-function seedLevel(value) {
-    return Math.max(1, Math.min(levels.length, parseInt(value.slice(0, 2), 16)));
-}
-
-function randomSuffix() {
-    const bits = crypto.getRandomValues(new Uint32Array(1))[0];
-    return bits.toString(16).padStart(8, "0");
-}
-
-function newSeed(level) {
-    return level.toString(16).padStart(2, "0") + randomSuffix();
-}
-
-function generator(state) {
-    return function random() {
-        state = (state + 0x6D2B79F5) | 0;
-        let value = Math.imul(state ^ (state >>> 15), state | 1);
-        value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-        return ((value ^ (value >>> 14)) >>> 0) / 2 ** 32;
-    };
-}
-
-function side(a, b, p) {
-    return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
-}
-
-function onSegment(a, b, p) {
-    return side(a, b, p) === 0 && (p.x - a.x) * (p.x - b.x) + (p.y - a.y) * (p.y - b.y) <= 0;
-}
-
-function conflicts([a, b], [c, d]) {
-    // Shared endpoints are fine. A line passing through another node or
-    // doubling back along another line is still a conflict.
-    const inside = (p, u, v) => p !== u && p !== v && onSegment(u, v, p);
-    if (inside(a,c,d) || inside(b,c,d) || inside(c,a,b) || inside(d,a,b)) return true;
-    return side(a,b,c) * side(a,b,d) < 0 && side(c,d,a) * side(c,d,b) < 0;
-}
-
-function crossings(points, edges) {
-    const lines = edges.map(([i, j]) => [points[i], points[j]]);
-    const marked = new Set();
-    let count = 0;
-    lines.forEach((line, i) => {
-        for (let j = 0; j < i; j++) {
-            if (conflicts(line, lines[j])) {
-                count++;
-                marked.add(i);
-                marked.add(j);
-            }
-        }
-    });
-    return {count, marked};
-}
-
-function distance(a, b) {
-    return Math.hypot(a.x - b.x, a.y - b.y);
-}
-
-// Each level specifies [nodes, connections], grouped by difficulty.
-const levels = [
-    [5, 5], [6, 6], [6, 7], [7, 8], [7, 9],
-    [8, 9], [8, 10], [9, 12], [9, 13], [10, 15],
-    [11, 18], [12, 19], [12, 21], [13, 24], [14, 27],
-    [15, 26], [16, 29], [17, 31], [17, 33], [18, 36],
-    [19, 38], [21, 43], [22, 46], [24, 52], [25, 56],
-    [26, 59], [27, 63], [28, 67], [30, 73], [32, 80],
-    [33, 85], [40, 107]
-];
-
-function difficulty(level) {
-    return ["Beginner","Easy","Medium","Hard","Expert","Master","Insane"][Math.floor((level - 1) / 5)];
-}
-
-function ringPoint(turn, radius = 800 / 3) {
-    const angle = 2 * Math.PI * turn;
-    return {x: 400 + radius * Math.sin(angle), y: 400 - radius * Math.cos(angle)};
-}
-
-function shuffle(values, random) {
-    for (let i = values.length - 1; i > 0; i--) {
-        const j = Math.floor(random() * (i + 1));
-        [values[i], values[j]] = [values[j], values[i]];
-    }
-    return values;
-}
-
-// Build a solution from scattered points, then keep only its connections.
-// Locked vertices are sampled directly from the playable starting ring.
-function scatter(size, ring, locks, random) {
-    const points = Array.from(locks, i => ring[i]);
-    // Dense levels need few hull vertices to fit their edge budget.
-    // Place a varied corner between each pair of locks and fill the interior.
-    if (locks.length >= 3) {
-        for (let i = 0; i < locks.length; i++) {
-            const turn = locks[0] / size + (i + 0.4 + random() * 0.2) / locks.length;
-            const p = ringPoint(turn, 270 + random() * 35);
-            points.push({x: Math.round(p.x), y: Math.round(p.y)});
-        }
-    }
-    const radius = locks.length >= 3 ? 205 : 275;
-    while (points.length < size) {
-        let best;
-        let gap = 48 ** 2;
-        for (let trial = 0; trial < 96; trial++) {
-            const point = {
-                x: 115 + Math.floor(random() * 571),
-                y: 115 + Math.floor(random() * 571)
-            };
-            if ((point.x - 400) ** 2 + (point.y - 400) ** 2 > radius ** 2) continue;
-            let nearest = Infinity;
-            for (const p of points) {
-                const squared = (p.x - point.x) ** 2 + (p.y - point.y) ** 2;
-                nearest = Math.min(nearest, squared);
-            }
-            if (nearest > gap) {
-                gap = nearest;
-                best = point;
-            }
-        }
-        if (!best) return null;
-        points.push(best);
-    }
-    return points;
-}
-
-function connected(size, edges) {
-    const seen = new Set([0]);
-    for (const i of seen) {
-        for (const [a, b] of edges) {
-            if (i === a) seen.add(b);
-            if (i === b) seen.add(a);
-        }
-    }
-    return seen.size === size;
-}
-
-// Prefer short edges, with seed-dependent variation. Reject any crossing,
-// overlap or line through a third vertex before adding it to the graph.
-function planarEdges(points, target, minimum, random) {
-    const candidates = [];
-    points.forEach((p, i) => {
-        for (let j = 0; j < i; j++) {
-            candidates.push({i, j, score: distance(p, points[j]) * (0.8 + random() * 0.4)});
-        }
-    });
-    candidates.sort((a,b) => a.score - b.score);
-    const edges = [];
-    const lines = [];
-    const degree = points.map(() => 0);
-    for (const {i,j} of candidates) {
-        const line = [points[i], points[j]];
-        if (lines.some(other => conflicts(line, other))) continue;
-        if (points.some((p,k) => k !== i && k !== j && onSegment(...line, p))) continue;
-        edges.push([i,j]);
-        lines.push(line);
-        degree[i]++;
-        degree[j]++;
-    }
-    if (edges.length < target || degree.some(d => d < minimum)) return null;
-
-    // Thin the triangulation to the level's edge budget. Prefer removing
-    // edges between busy vertices, without separating any part of the graph.
-    shuffle(edges, random);
-    while (edges.length > target) {
-        edges.sort(([a,b],[c,d]) => degree[c] + degree[d] - degree[a] - degree[b]);
-        const index = edges.findIndex(([a,b], k) => degree[a] > minimum && degree[b] > minimum &&
-            connected(points.length, edges.filter((_, i) => i !== k)));
-        if (index < 0) return null;
-        const [a,b] = edges.splice(index, 1)[0];
-        degree[a]--;
-        degree[b]--;
-    }
-    return edges;
-}
-
-function irregularPuzzle(seed) {
-    const level = seedLevel(seed);
-    const random = generator(parseInt(seed.slice(2), 16) ^ Math.imul(level, 0x9e3779b9));
-    const [size, target] = levels[level - 1];
-    // Normalize tiny differences in browser trigonometry before comparing distances.
-    const ring = Array.from({length: size}, (_, i) => {
-        const p = ringPoint(i / size);
-        return {x: +p.x.toFixed(9), y: +p.y.toFixed(9)};
-    });
-    const count = Math.max(0, Math.floor((level - 1) / 5) - 2);
-    const offset = Math.floor(random() * size);
-    const slots = Array.from({length: count}, (_, i) => (offset + Math.floor(i * size / count)) % size);
-    const locked = new Set(slots.map((_,i) => i));
-    const free = ring.filter((_,i) => !slots.includes(i));
-    for (let attempt = 0; attempt < 32; attempt++) {
-        const solution = scatter(size, ring, slots, random);
-        if (!solution) continue;
-        const edges = planarEdges(solution, target, level >= 16 ? 3 : 2, random);
-        if (!edges) continue;
-        // Give large puzzles some short, readable connections. Perturb the
-        // angular ordering before dealing nodes onto the starting ring.
-        const movable = solution.slice(count).map((_,i) => count + i);
-        const angle = i => {
-            const radians = Math.atan2(solution[i].x - 400, 400 - solution[i].y);
-            return Math.round(1e8 * (radians < 0 ? radians + 2 * Math.PI : radians));
-        };
-        const around = movable.sort((a,b) => angle(a) - angle(b));
-        let start;
-        let best = Infinity;
-        for (let trial = 0; trial < 12; trial++) {
-            const candidate = solution.slice();
-            const order = around.slice();
-            if (size < 11 || trial === 0) shuffle(order, random);
-            else {
-                for (let k = 0; k < Math.ceil(size / 7); k++) {
-                    const a = Math.floor(random() * order.length);
-                    const b = Math.floor(random() * order.length);
-                    [order[a], order[b]] = [order[b], order[a]];
-                }
-            }
-            order.forEach((i,j) => candidate[i] = free[j]);
-            const {count: tangled} = crossings(candidate, edges);
-            const score = Math.abs(tangled - size * 0.65);
-            if (tangled && score < best) {
-                start = candidate;
-                best = score;
-            }
-        }
-        if (start) return {level, edges, start, locked};
-    }
-    // Keep a bounded generation time even for unusually constrained seeds.
-    return null;
-}
-
-// Shuffle the two SVG lists independently. Neither the node labels nor
-// the sequence or direction of the lines should reveal construction order.
-function makePuzzle(seed) {
-    // The zero suffix is checked for every level as a bounded fallback.
-    const graph = irregularPuzzle(seed) ?? irregularPuzzle(seed.slice(0, 2) + "00000000");
-    const random = generator(parseInt(seed.slice(2), 16) ^ 0x6c8e9cf5);
-    const order = shuffle(graph.start.map((_,i) => i), random);
-    if (order.every((id, i) => id === i)) order.push(order.shift());
-    const index = [];
-    order.forEach((old, i) => index[old] = i);
-    const start = order.map(i => graph.start[i]);
-    const locked = new Set(order.flatMap((old,i) => graph.locked.has(old) ? [i] : []));
-    const edges = shuffle(graph.edges, random).map(([a,b]) =>
-        random() < 0.5 ? [index[a], index[b]] : [index[b], index[a]]);
-
-    return {level: graph.level, start, edges, locked};
-}
-
-// Interface
 const element = id => document.getElementById(id);
 const board = element("board");
-const saveKey = "knotwise-v1";
+const saveKey = "knotwise-v2";
 let seed, puzzle, points, moves, drag, solved;
 
 function save() {
     try {
-        localStorage.setItem(saveKey, JSON.stringify({seed, version: 2, points, moves}));
+        localStorage.setItem(saveKey, JSON.stringify({seed, level: puzzle.level, version: 2, points, moves}));
     } catch {
         // Private browsing or storage limits should never block play.
     }
@@ -271,6 +22,53 @@ function addShape(parent, tag, attributes) {
     for (const key in attributes) shape.setAttribute(key, attributes[key]);
     element(parent).append(shape);
     return shape;
+}
+
+const cleared = new Set();
+try {
+    for (const level of JSON.parse(localStorage.getItem("knotwise-cleared") || "[]")) cleared.add(level);
+} catch {}
+
+function showRules(level) {
+    const {tier,step,mix} = plan(level);
+    element("guide").open = false;
+    element("topic").textContent = difficulty(level);
+    element("phase").textContent = (mix ? "Combine " + mix : "Learn " + (step+1)) + " / 5";
+    element("intro").textContent = chapters[tier][1] + (puzzle.jumps ? " Use the thick lines for jumps." : "");
+    element("track").replaceChildren(...Array.from({length:10}, (_,i)=>{
+        const part = document.createElement("span");
+        const number = tier*10+i+1;
+        part.classList.toggle("current",i===step);
+        part.classList.toggle("cleared",cleared.has(number));
+        part.title = "Level " + number;
+        return part;
+    }));
+    const rules = ["Remove all crossings. Drag nodes, or use Tab and the arrow keys. Hold Shift for small steps."];
+    if (puzzle.discs.length) rules.push("Keep all lines clear of the purple discs.");
+    if (puzzle.locked.size) rules.push("Gold nodes are fixed.");
+    if (puzzle.docks.length) {
+        const extra = puzzle.docks.length + puzzle.locked.size - points.length;
+        rules.push("Center each blue node in a different green ring. " +
+            (extra ? "Leave " + extra + " rings empty." : "Fill every ring."));
+    }
+    if (puzzle.band) rules.push("Orange lines need adjusting. Use horizontal or vertical neighbors" +
+        (puzzle.diagonals ? " or diagonal neighbors" : "") + (puzzle.knights ? ", except for knight links." : "."));
+    if (puzzle.bends) rules.push("Form one loop. I means straight and L means a right angle. Pink rims flag unmet node clues.");
+    if (puzzle.stars) rules.push("Enclose every star completely and keep all purple discs outside.");
+    if (puzzle.diagonals) rules.push("Use exactly " + puzzle.diagonals + " diagonal links.");
+    if (puzzle.knights) rules.push("Dock both ends of " + puzzle.knights +
+        (puzzle.knights === 1 ? " knight link." : " knight links.") +
+        " Move two columns and one row or vice versa." + (puzzle.jumps ? " Use the thick lines for these jumps." : ""));
+    if (puzzle.margins) rules.push("Border numbers give the required occupied rings in each row and column. Green means correct, pink means too many.");
+    if (puzzle.pairs) rules.push(puzzle.aligned ? "Matching letters must share a row or column." :
+        "Matching numbers need the same bend type. Both must be straight, both right angles or both oblique.");
+    if (puzzle.pockets !== undefined) rules.push("Enclose exactly " + puzzle.pockets +
+        (puzzle.pockets === 1 ? " empty diamond ring." : " empty diamond rings."));
+    element("ruleList").replaceChildren(...rules.map(text => {
+        const item = document.createElement("li");
+        item.textContent = text;
+        return item;
+    }));
 }
 
 function loadPuzzle() {
@@ -290,19 +88,63 @@ function loadPuzzle() {
     puzzle = makePuzzle(seed);
     points = puzzle.start.slice();
     moves = [];
-    if (saved?.seed === seed && saved.points?.length === points.length && Array.isArray(saved.moves) && saved.moves.length) {
+    if (saved?.seed === seed && saved.level === puzzle.level && saved.points?.length === points.length && Array.isArray(saved.moves) && saved.moves.length) {
         points = saved.points;
         moves = saved.moves;
     }
     const level = puzzle.level;
+    showRules(level);
     element("seed").textContent = "#" + seed;
     element("nodeCount").textContent = points.length;
     element("level").textContent = level;
-    element("difficulty").textContent = difficulty(level);
     element("lines").replaceChildren();
     element("nodes").replaceChildren();
     element("locks").replaceChildren();
-    for (const edge of puzzle.edges) addShape("lines", "line", {});
+    element("discs").replaceChildren();
+    element("docks").replaceChildren();
+    for (const {x,y} of puzzle.docks) {
+        addShape("docks", "circle", {cx:x, cy:y, r:15, style:"fill:#193c42;stroke:#73ecae;stroke-width:2.5"});
+    }
+    for (const {x,y} of puzzle.gems ?? []) {
+        addShape("docks","path",{d:"M0 -7 6 0 0 7 -6 0Z",fill:"#7df7fa",transform:"translate("+x+" "+y+")"});
+    }
+    for (const {x,y,r} of puzzle.discs) {
+        addShape("discs", "circle", {cx:x, cy:y, r, style:"fill:#853ec6;stroke:#e6b8ff;stroke-width:2"});
+    }
+    for (const {x,y} of puzzle.stars ?? []) {
+        addShape("discs","path", {
+            d:"M0 -10 3 -3 10 -3 5 2 6 9 0 5 -6 9 -5 2 -10 -3 -3 -3Z",
+            transform:"translate(" + x + " " + y + ")", fill:"#ffdf68"
+        });
+    }
+    puzzle.margins?.forEach((targets, axis) => {
+        targets.forEach((target,k) => {
+            const coordinate = (axis ? puzzle.rows : puzzle.columns)[k];
+            addShape("discs","text", {
+                id: "target-" + axis + "-" + k,
+                x: axis ? 25 : coordinate, y: axis ? coordinate : 25,
+                "text-anchor":"middle", "dominant-baseline":"central",
+                "font-size":24, "font-weight":700, "pointer-events":"none"
+            }).textContent = target;
+        });
+    });
+    for (const edge of puzzle.edges) {
+        addShape("lines", "line", puzzle.jumps?.includes(edge) ? {class:"jump"} : {});
+    }
+    for (const [i,kind] of Object.entries(puzzle.bends ?? {})) {
+        addShape("locks", "path", {
+            id: "bend" + i, d: kind === "I" ? "M0 -6V6" : "M-4 -5V5H5",
+            style: "fill:none;stroke:#061730;stroke-width:3;stroke-linecap:round"
+        });
+    }
+    puzzle.pairs?.forEach((pair,k) => {
+        for (const i of pair) {
+            addShape("locks","text", {
+                id:"pair-" + i, "text-anchor":"middle", "dominant-baseline":"central",
+                fill:"#09162c", "font-size":13, "font-weight":800
+            }).textContent = puzzle.aligned ? String.fromCharCode(65+k) : k+1;
+        }
+    });
     points.forEach((point, i) => {
         if (puzzle.locked.has(i)) {
             addShape("nodes", "circle", {class: "locked", "aria-label": "Locked node " + (i+1)});
@@ -313,6 +155,11 @@ function loadPuzzle() {
             return;
         }
         const node = addShape("nodes", "circle", {tabindex: 0, "aria-label": "Node " + (i+1)});
+        if (puzzle.bends?.[i]) node.setAttribute("aria-label", "Node " + (i+1) +
+            (puzzle.bends[i] === "L" ? ", turn" : ", straight"));
+        if (puzzle.jumps?.some(edge=>edge.includes(i))) node.ariaLabel += ", knight endpoint";
+        const pair = element("pair-" + i);
+        if (pair) node.ariaLabel += (puzzle.aligned ? ", align " : ", match bend ") + pair.textContent;
         node.onkeydown = event => keyboardMove(event, i);
     });
     render();
@@ -321,11 +168,102 @@ function loadPuzzle() {
 
 function render() {
     const {count, marked} = crossings(points, puzzle.edges);
-    solved = count === 0 && !drag;
+    let blocked = 0;
+    puzzle.edges.forEach(([a,b], i) => {
+        if (puzzle.discs.some(disc => hitsDisc(points[a], points[b], disc))) {
+            blocked++;
+            marked.add(i);
+        }
+    });
+    const occupied = new Set();
+    const sites = [];
+    let undocked = 0;
+    if (puzzle.docks.length) {
+        points.forEach((p,i) => {
+            if (puzzle.locked.has(i)) { sites[i] = p; return; }
+            const spot = puzzle.docks.find(d => distance(p,d) <= 15);
+            sites[i] = spot;
+            if (!spot || occupied.has(spot)) undocked++;
+            else occupied.add(spot);
+        });
+    }
+    const stretched = new Set();
+    let knightCount = 0;
+    if (puzzle.band) {
+        const [min, max] = puzzle.band;
+        puzzle.edges.forEach(([a,b], i) => {
+            const length = distance(points[a],points[b]);
+            if (length < min || length > max) stretched.add(i);
+            // A loose endpoint can be the right distance without landing on a ring.
+            if (puzzle.jumps?.includes(puzzle.edges[i]) && (!sites[a] || !sites[b])) stretched.add(i);
+            if (puzzle.knights && sites[a] && sites[b]) {
+                const dx = Math.abs(sites[a].x - sites[b].x) / puzzle.unit;
+                const dy = Math.abs(sites[a].y - sites[b].y) / puzzle.unit;
+                const jump = dx * dy === 2;
+                if (puzzle.jumps && puzzle.jumps.includes(puzzle.edges[i]) !== jump) stretched.add(i);
+                if (jump) knightCount++;
+                else if (Math.max(dx,dy) > 1) stretched.add(i);
+            }
+        });
+    }
+    const wrongBends = new Set();
+    for (const [i,kind] of Object.entries(puzzle.bends ?? {})) {
+        if (bendKind(Number(i), points, puzzle.edges) !== kind) wrongBends.add(Number(i));
+    }
+    for (const [a,b] of puzzle.pairs ?? []) {
+        const match = puzzle.aligned
+            ? sites[a] && sites[b] && (sites[a].x === sites[b].x || sites[a].y === sites[b].y)
+            : bendKind(a, points, puzzle.edges) === bendKind(b, points, puzzle.edges);
+        if (!match) {
+            wrongBends.add(a);
+            wrongBends.add(b);
+        }
+    }
+    let misplaced = 0;
+    const pockets = puzzle.pockets === undefined ? 0 :
+        puzzle.docks.filter(spot => !occupied.has(spot) &&
+            (!puzzle.gems || puzzle.gems.some(g => g.x === spot.x && g.y === spot.y)) &&
+            insideLoop(spot, points, puzzle.edges)).length;
+    if (puzzle.stars) {
+        for (const star of puzzle.stars) {
+            const touching = puzzle.edges.some(([a,b]) => hitsDisc(points[a], points[b], {...star,r:10}));
+            if (touching || !insideLoop(star, points, puzzle.edges)) misplaced++;
+        }
+        misplaced += puzzle.discs.filter(d => insideLoop(d, points, puzzle.edges)).length;
+    }
+    // Count diagonals by their landing sites, allowing the player to drop
+    // anywhere inside each ring without turning a row into a diagonal.
+    const diagonals = puzzle.diagonals === undefined ? 0 : puzzle.edges.filter(([a,b]) =>
+        sites[a] && sites[b] && sites[a].x !== sites[b].x && sites[a].y !== sites[b].y).length - knightCount;
+    const rightQuota = (puzzle.diagonals === undefined || diagonals === puzzle.diagonals) &&
+        knightCount === (puzzle.knights ?? 0);
+    // Count each ring once, including when a second node overlaps it.
+    let missedTargets = 0;
+    puzzle.margins?.forEach((targets, axis) => {
+        const totals = targets.map(() => 0);
+        for (const spot of occupied) {
+            const index = axis ? puzzle.rows.indexOf(spot.y) : puzzle.columns.indexOf(spot.x);
+            totals[index]++;
+        }
+        targets.forEach((target,k) => {
+            const actual = totals[k];
+            if (actual !== target) missedTargets++;
+            element("target-" + axis + "-" + k).setAttribute("fill",
+                actual === target ? "#53edb5" : actual < target ? "#f1f6ff" : "#ff7099");
+        });
+    });
+    const rightPockets = puzzle.pockets === undefined || pockets === puzzle.pockets;
+    solved = !count && !blocked && !undocked && !stretched.size && !wrongBends.size && !misplaced && rightQuota && rightPockets && !missedTargets && !drag;
+    if (solved && !cleared.has(puzzle.level)) {
+        cleared.add(puzzle.level);
+        element("track").children[(puzzle.level-1)%10].classList.add("cleared");
+        try { localStorage.setItem("knotwise-cleared", JSON.stringify([...cleared])); } catch {}
+    }
     document.body.classList.toggle("won", solved);
     puzzle.edges.forEach(([a,b], i) => {
         const line = element("lines").children[i];
         line.classList.toggle("cross", marked.has(i));
+        line.style.stroke = stretched.has(i) ? "#ffb34f" : "";
         line.setAttribute("x1", points[a].x);
         line.setAttribute("x2", points[b].x);
         line.setAttribute("y1", points[a].y);
@@ -341,6 +279,11 @@ function render() {
             if (i !== j) radius = Math.min(radius, distance(points[i], other) / 2 - 1.5);
         });
         node.setAttribute("r", radius);
+        const symbol = puzzle.bends?.[i] ? element("bend" + i) : puzzle.pairs && element("pair-" + i);
+        if (symbol) {
+            symbol.setAttribute("transform", "translate(" + x + " " + y + ") scale(" + radius / 10 + ")");
+            node.style.stroke = wrongBends.has(i) ? "#ff7099" : "";
+        }
         if (puzzle.locked.has(i)) {
             element("lock" + i).setAttribute("transform", "translate(" + x + " " + y + ") scale(" + radius / 10 + ")");
         }
@@ -351,12 +294,27 @@ function render() {
     element("undo").disabled = !moves.length;
     element("next").hidden = !solved;
     element("new").hidden = solved;
-    element("next").textContent = puzzle.level === levels.length ? "Play again" : "Next level →";
+    element("next").textContent = puzzle.level === maxLevel ? "Play again" : "Next level →";
     element("message").textContent = solved
-        ? "Untangled! You cleared every crossing in " + moves.length + (moves.length === 1 ? " move." : " moves.")
-        : puzzle.locked.size
-        ? "Gold nodes are locked. Move the blue nodes until no lines cross."
-        : "Drag the nodes until no lines cross. Or use Tab to select a node and arrow keys to move it.";
+        ? (puzzle.level === maxLevel ? "Finale solved! " : "Untangled! ") +
+            moves.length + (moves.length === 1 ? " move. " : " moves. ") +
+            (cleared.size === maxLevel ? "All 140 levels complete!" : cleared.size + " of " + maxLevel + " levels cleared.")
+        : levelProgress();
+
+    function levelProgress() {
+        const checks = [];
+        if (puzzle.discs.length) checks.push("Blocked lines " + blocked);
+        if (puzzle.docks.length) checks.push("Undocked " + undocked);
+        if (puzzle.band) checks.push("Orange lines " + stretched.size);
+        if (puzzle.bends || puzzle.pairs) checks.push("Pink nodes " + wrongBends.size);
+        if (puzzle.stars) checks.push("Wrong sides " + misplaced);
+        if (puzzle.diagonals !== undefined) checks.push("Diagonals " + diagonals + "/" + puzzle.diagonals);
+        if (puzzle.margins) checks.push("Unmet borders " + missedTargets);
+        if (puzzle.pockets !== undefined) checks.push((puzzle.gems ? "Diamonds " : "Empty rings ") + pockets + "/" + puzzle.pockets);
+        if (puzzle.knights) checks.push("Knights " + knightCount + "/" + puzzle.knights);
+        return checks.join("  ·  ");
+    }
+
 }
 
 function move(i, x, y) {
@@ -416,6 +374,8 @@ board.onpointerup = event => {
     if (drag?.id !== event.pointerId) return;
     const {i, before} = drag;
     drag = null;
+    const ring = puzzle.docks.find(p=>distance(p,points[i])<=24);
+    if (ring && distance(points[i],before)) move(i,ring.x,ring.y);
     commit(i, before);
 };
 
@@ -464,7 +424,7 @@ function changePuzzle(level) {
 }
 
 element("new").onclick = () => changePuzzle(puzzle.level);
-element("next").onclick = () => changePuzzle(Math.min(levels.length, puzzle.level + 1));
+element("next").onclick = () => changePuzzle(Math.min(maxLevel, puzzle.level + 1));
 element("copy").onclick = async () => {
     try {
         await navigator.clipboard.writeText(location.href);
@@ -522,8 +482,20 @@ element("defaults").onclick = () => {
 };
 element("done").onclick = element("close").onclick = () => options.close();
 
-for (let level = 1; level <= levels.length; level++) {
-    startLevel.add(new Option("Level " + level + " · " + difficulty(level), level));
+const startChapter = element("startChapter");
+chapters.forEach(([name],tier)=>{
+    startChapter.add(new Option((tier*10+1) + "–" + (tier*10+10) + " · " + name, tier));
+});
+
+function listLessons(tier) {
+    startChapter.value = tier;
+    startLevel.replaceChildren();
+    for (let i=1; i<=10; i++) {
+        const level = tier*10+i;
+        const title = (cleared.has(level) ? "✓ " : "") + "Level " + level +
+            (i<=5 ? " · Learn " + i : " · Combine " + (i-5));
+        startLevel.add(new Option(title,level));
+    }
 }
 
 function enteredSeed() {
@@ -532,7 +504,14 @@ function enteredSeed() {
 
 function updateSeed() {
     const value = enteredSeed();
-    if (/^[0-9a-f]{2}/.test(value)) startLevel.value = seedLevel(value);
+    if (/^[0-9a-f]{2}/.test(value)) {
+        const level = seedLevel(value);
+        if (chapter(level) !== Number(startChapter.value)) listLessons(chapter(level));
+        startLevel.value = level;
+    }
+    const {tier,step,size,mix} = plan(Number(startLevel.value));
+    element("levelNote").textContent = (mix ? "Combine " + mix : "Learn " + (step+1)) +
+        "/5 · " + size + " nodes. " + chapters[tier][1];
     seedInput.setCustomValidity(validSeed(value)
         ? "" : "Enter ten hexadecimal characters (0–9 or a–f).");
 }
@@ -557,6 +536,7 @@ element("settings").onclick = () => {
 };
 
 element("choose").onclick = () => {
+    listLessons(chapter(puzzle.level));
     seedInput.value = seed;
     updateSeed();
     selection.showModal();
@@ -564,6 +544,10 @@ element("choose").onclick = () => {
 };
 element("closeSelection").onclick = () => selection.close();
 
+startChapter.onchange = () => {
+    listLessons(Number(startChapter.value));
+    levelChanged();
+};
 startLevel.onchange = levelChanged;
 seedInput.oninput = updateSeed;
 element("randomize").onclick = event => {
