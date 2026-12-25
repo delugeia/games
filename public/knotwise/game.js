@@ -6,8 +6,16 @@ const saveKey = "knotwise-v2";
 let seed, puzzle, points, moves, drag, solved;
 
 function save() {
+    const snapshot = {seed, level: puzzle.level, version: 2, points, moves};
+    // Attach progress to this visit without adding a Back step for every move.
+    // Keep the latest game separately for reopening the bare game URL.
     try {
-        localStorage.setItem(saveKey, JSON.stringify({seed, level: puzzle.level, version: 2, points, moves}));
+        history.replaceState({game: saveKey, snapshot}, "", "#" + seed);
+    } catch {
+        // Some browsers limit history writes during rapid keyboard moves.
+    }
+    try {
+        localStorage.setItem(saveKey, JSON.stringify(snapshot));
     } catch {
         // Private browsing or storage limits should never block play.
     }
@@ -71,20 +79,20 @@ function showRules(level) {
     }));
 }
 
-function loadPuzzle() {
+function loadPuzzle(visit = history.state) {
     options.close();
     selection.close();
     drag = null;
-    let saved;
+    // A new shared link has no snapshot, even if its seed matches a save.
+    let saved = visit?.game === saveKey ? visit.snapshot : null;
     seed = location.hash.slice(1).toLowerCase();
-    // Only the bare homepage link resumes a save. Explicit links always replay.
     if (!seed) {
         try { saved = JSON.parse(localStorage.getItem(saveKey)); } catch {}
         // Only restore positions recorded for the current graph layout.
         if (saved?.version === 2) seed = saved.seed;
     }
     if (!validSeed(seed)) seed = newSeed(1);
-    history.replaceState(null, "", location.pathname + "#" + seed);
+    if (saved?.version !== 2) saved = null;
     puzzle = makePuzzle(seed);
     points = puzzle.start.slice();
     moves = [];
@@ -413,7 +421,7 @@ element("restart").onclick = () => {
 };
 
 function startSeed(value) {
-    if (value === seed) loadPuzzle();
+    if (value === seed) loadPuzzle(null);
     else location.hash = value;
 }
 
@@ -571,5 +579,9 @@ element("startPuzzle").onsubmit = event => {
     startSeed(value);
 };
 
-window.addEventListener("hashchange", loadPuzzle);
+// A cached document can return with a drag that never received pointerup.
+window.addEventListener("pageshow", event => {
+    if (event.persisted) loadPuzzle();
+});
+window.addEventListener("hashchange", () => loadPuzzle());
 loadPuzzle();
