@@ -356,6 +356,9 @@ function loadPuzzle() {
     for (const {x,y} of puzzle.docks) {
         addShape("docks", "circle", {cx:x, cy:y, r:15, style:"fill:#193c42;stroke:#73ecae;stroke-width:2.5"});
     }
+    for (const {x,y} of puzzle.gems ?? []) {
+        addShape("docks","path",{d:"M0 -7 6 0 0 7 -6 0Z",fill:"#7df7fa",transform:"translate("+x+" "+y+")"});
+    }
     for (const {x,y,r} of puzzle.discs) {
         addShape("discs", "circle", {cx:x, cy:y, r, style:"fill:#853ec6;stroke:#e6b8ff;stroke-width:2"});
     }
@@ -454,11 +457,18 @@ function render() {
         });
     }
     const stretched = new Set();
+    let knightCount = 0;
     if (puzzle.band) {
         const [min, max] = puzzle.band;
         puzzle.edges.forEach(([a,b], i) => {
             const length = distance(points[a],points[b]);
             if (length < min || length > max) stretched.add(i);
+            if (puzzle.knights && sites[a] && sites[b]) {
+                const dx = Math.abs(sites[a].x - sites[b].x) / 74;
+                const dy = Math.abs(sites[a].y - sites[b].y) / 74;
+                if (dx * dy === 2) knightCount++;
+                else if (Math.max(dx,dy) > 1) stretched.add(i);
+            }
         });
     }
     const wrongBends = new Set();
@@ -476,7 +486,9 @@ function render() {
     }
     let misplaced = 0;
     const pockets = puzzle.pockets === undefined ? 0 :
-        puzzle.docks.filter(spot => !occupied.has(spot) && insideLoop(spot)).length;
+        puzzle.docks.filter(spot => !occupied.has(spot) &&
+            (!puzzle.gems || puzzle.gems.some(g => g.x === spot.x && g.y === spot.y)) &&
+            insideLoop(spot)).length;
     if (puzzle.stars) {
         for (const star of puzzle.stars) {
             const touching = puzzle.edges.some(([a,b]) => hitsDisc(points[a], points[b], {...star,r:10}));
@@ -487,8 +499,9 @@ function render() {
     // Count diagonals by their landing sites, allowing the player to drop
     // anywhere inside each ring without turning a row into a diagonal.
     const diagonals = puzzle.diagonals === undefined ? 0 : puzzle.edges.filter(([a,b]) =>
-        sites[a] && sites[b] && sites[a].x !== sites[b].x && sites[a].y !== sites[b].y).length;
-    const rightQuota = puzzle.diagonals === undefined || diagonals === puzzle.diagonals;
+        sites[a] && sites[b] && sites[a].x !== sites[b].x && sites[a].y !== sites[b].y).length - knightCount;
+    const rightQuota = (puzzle.diagonals === undefined || diagonals === puzzle.diagonals) &&
+        knightCount === (puzzle.knights ?? 0);
     // Count each ring once, including when a second node overlaps it.
     let missedTargets = 0;
     puzzle.margins?.forEach((targets, axis) => {
@@ -541,6 +554,11 @@ function render() {
     element("next").textContent = puzzle.level === levels.length ? "Play again" : "Next level →";
     element("message").textContent = solved
         ? "Untangled! You cleared every crossing in " + moves.length + (moves.length === 1 ? " move." : " moves.")
+        : puzzle.knights
+        ? "One uncrossed loop. Enclose stars, exclude purple discs. One ring per node. Borders count occupied rings. Match numbers by row or column. I straight, L right angle. Pink errors: " +
+          wrongBends.size + ". Use adjacent sites except for 2×1 knight links. Orange = illegal step or length outside 68–171. Knights " +
+          knightCount + "/" + puzzle.knights + " · Diagonals " + diagonals + "/" + puzzle.diagonals + " · Empty diamonds inside " +
+          pockets + "/" + puzzle.pockets + " · Wrong sides " + misplaced + " · Undocked " + undocked + " · Blocked " + blocked
         : puzzle.stars
         ? (puzzle.aligned ? "Matching numbers must share a row or column. " :
            puzzle.pairs ? "Matching node numbers need the same bend type (straight, right angle, or oblique). " : "") +
