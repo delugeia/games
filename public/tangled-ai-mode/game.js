@@ -360,6 +360,12 @@ function loadPuzzle() {
         addShape("discs", "circle", {cx:x, cy:y, r, style:"fill:#853ec6;stroke:#e6b8ff;stroke-width:2"});
     }
     for (const edge of puzzle.edges) addShape("lines", "line", {});
+    for (const [i,kind] of Object.entries(puzzle.bends ?? {})) {
+        addShape("locks", "path", {
+            id: "bend" + i, d: kind === "I" ? "M0 -6V6" : "M-4 -5V5H5",
+            style: "fill:none;stroke:#061730;stroke-width:3;stroke-linecap:round"
+        });
+    }
     points.forEach((point, i) => {
         if (puzzle.locked.has(i)) {
             addShape("nodes", "circle", {class: "locked", "aria-label": "Locked node " + (i+1)});
@@ -370,10 +376,21 @@ function loadPuzzle() {
             return;
         }
         const node = addShape("nodes", "circle", {tabindex: 0, "aria-label": "Node " + (i+1)});
+        if (puzzle.bends?.[i]) node.setAttribute("aria-label", "Node " + (i+1) +
+            (puzzle.bends[i] === "L" ? ", turn" : ", straight"));
         node.onkeydown = event => keyboardMove(event, i);
     });
     render();
     save();
+}
+
+// Allow about 20 degrees of slack so pointer placement needn't be exact.
+function bendFits(i, kind) {
+    const [a,b] = puzzle.edges.filter(pair => pair.includes(i))
+        .map(pair => points[pair.find(j => j !== i)]);
+    const p = points[i];
+    const cosine = ((a.x-p.x)*(b.x-p.x) + (a.y-p.y)*(b.y-p.y)) / (distance(p,a)*distance(p,b));
+    return kind === "I" ? cosine <= -0.94 : Math.abs(cosine) <= 0.34;
 }
 
 function render() {
@@ -403,7 +420,11 @@ function render() {
             if (length < min || length > max) stretched.add(i);
         });
     }
-    solved = count === 0 && blocked === 0 && undocked === 0 && !stretched.size && !drag;
+    const wrongBends = new Set();
+    for (const [i,kind] of Object.entries(puzzle.bends ?? {})) {
+        if (!bendFits(Number(i), kind)) wrongBends.add(Number(i));
+    }
+    solved = count === 0 && blocked === 0 && undocked === 0 && !stretched.size && !wrongBends.size && !drag;
     document.body.classList.toggle("won", solved);
     puzzle.edges.forEach(([a,b], i) => {
         const line = element("lines").children[i];
@@ -424,6 +445,10 @@ function render() {
             if (i !== j) radius = Math.min(radius, distance(points[i], other) / 2 - 1.5);
         });
         node.setAttribute("r", radius);
+        if (puzzle.bends?.[i]) {
+            element("bend" + i).setAttribute("transform", "translate(" + x + " " + y + ") scale(" + radius / 10 + ")");
+            node.style.stroke = wrongBends.has(i) ? "#ff7099" : "";
+        }
         if (puzzle.locked.has(i)) {
             element("lock" + i).setAttribute("transform", "translate(" + x + " " + y + ") scale(" + radius / 10 + ")");
         }
@@ -437,6 +462,9 @@ function render() {
     element("next").textContent = puzzle.level === levels.length ? "Play again" : "Next level →";
     element("message").textContent = solved
         ? "Untangled! You cleared every crossing in " + moves.length + (moves.length === 1 ? " move." : " moves.")
+        : puzzle.bends
+        ? "Fill the rings without crossings or purple hits. I = straight, L = right angle, blank = either. Pink rim = wrong bend. Orange = outside 68–102 units. Bends: " +
+          wrongBends.size + " · Lengths: " + stretched.size + " · Undocked: " + undocked + " · Blocked: " + blocked
         : puzzle.band
         ? "Untangle all lines, avoid purple discs and place each blue node in its own green ring. Orange lines must be " +
           puzzle.band.join("–") + " units long. Wrong length: " + stretched.size + " · Undocked: " + undocked + " · Blocked: " + blocked
