@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 50" shape-rendering="crispEdges">
+  <defs>
+    <radialGradient id="sky"><stop stop-color="#293c75"/><stop offset="1" stop-color="#0c152f"/></radialGradient>
+    <g id="node">
+      <path fill="#091633" d="M-4-6H4V-4H6V4H4V6H-4V4H-6V-4H-4Z"/>
+      <path fill="#20aecf" d="M-3-5H3V-3H5V3H3V5H-3V3H-5V-3H-3Z"/>
+      <path fill="#60f5ff" d="M-3-5H3V-3H4V1H2V3H-3V1H-5V-3H-3Z"/>
+      <path fill="white" d="M-3-3H0V0H-3Z"/>
+    </g>
+    <path id="star" fill="#96bbff" d="M0-2H1V0H3V1H1V3H0V1H-2V0H0Z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H60V50H0Z"/>
+  <use href="#star" x="7" y="7"/><use href="#star" x="46" y="40"/><use href="#star" x="54" y="16"/>
+  <path stroke="#69a8ff" stroke-width="2" fill="none" d="M10 31L18 12L43 9L50 29L28 41Z"/>
+  <path stroke="#ff688a" stroke-width="3" fill="none" d="M10 31L43 9L28 41L18 12L50 29Z"/>
+  <use href="#node" x="10" y="31"/><use href="#node" x="18" y="12"/><use href="#node" x="43" y="9"/><use href="#node" x="50" y="29"/><use href="#node" x="28" y="41"/>
+</svg>

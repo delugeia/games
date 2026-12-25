@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Games</title>
+  <link rel="icon" href="index/icons/snake.svg">
+  <link rel="stylesheet" href="index/css/selector.css">
+</head>
+<body>
+  <main>
+    <h1>
+      <svg viewBox="0 0 41 7" role="img" aria-label="Games" fill="currentColor" fill-rule="evenodd">
+        <path d="M1 0H7V2H2V5H5V4H4V3H7V7H1V6H0V1H1Z"/>
+        <path d="M8 7V1H9V0H14V1H15V7H13V5H10V7ZM10 2V3H13V2Z"/>
+        <path d="M16 7V0H19V1H20V2H21V1H22V0H25V7H23V3H22V4H21V5H20V4H19V3H18V7Z"/>
+        <path d="M26 0H33V2H28V3H32V4H28V5H33V7H26Z"/>
+        <path d="M35 0H41V2H36V3H40V4H41V6H40V7H34V5H39V4H35V3H34V1H35Z"/>
+      </svg>
+    </h1>
+    <p>Select a game</p>
+
+    <!--
+      Add one tile per game. Copy a complete <a> block inside the nav,
+      keeping each link at the same level. The layout wraps automatically.
+      For a game in my-game/, use href="my-game/" and src="index/icons/my-game.svg".
+      Put the display name in the span. Leave alt empty because the name labels the link.
+    -->
+    <nav aria-label="Games">
+
+      <!-- Snake -->
+      <a href="snake/">
+        <img src="index/icons/snake.svg" alt="" width="240" height="200">
+        <span>Snake</span>
+      </a>
+
+      <!-- Tangled -->
+      <a href="tangled/">
+        <img src="index/icons/tangled.svg" alt="" width="240" height="200">
+        <span>Tangled</span>
+      </a>
+
+      <!-- Insert the next game here. -->
+    </nav>
+  </main>
+</body>
+</html>

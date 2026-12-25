@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Snake</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="game.js"></script>
+</head>
+<body>
+  <a href="/">← Games</a>
+  <main>
+    <h1>
+      <svg viewBox="0 0 39 7" role="img" aria-label="Snake" fill="currentColor">
+        <path d="M1 0H7V2H2V3H6V4H7V6H6V7H0V5H5V4H1V3H0V1H1Z"/>
+        <path d="M8 7V0H10V1H11V2H12V3H13V0H15V7H13V5H12V4H11V3H10V7Z"/>
+        <path fill-rule="evenodd" d="M16 7V1H17V0H22V1H23V7H21V5H18V7ZM18 2V3H21V2Z"/>
+        <path d="M24 0H26V3H27V2H28V1H29V0H31V2H30V3H29V4H30V5H31V7H29V6H28V5H27V4H26V7H24Z"/>
+        <path d="M32 0H39V2H34V3H38V4H34V5H39V7H32Z"/>
+      </svg>
+    </h1>
+    <header>
+      <div>Score <strong id="score">0000</strong></div>
+      <div>
+        <svg width="19" height="19" viewBox="0 0 20 20" fill="#ffcc64" aria-hidden="true">
+          <path fill-rule="evenodd" d="M5 1H15V3H19V9H17V11H14V12H12V13H11V16H15V19H5V16H9V13H8V12H6V11H3V9H1V3H5ZM3 5V8H4V9H5V5ZM15 5V9H16V8H17V5Z"/>
+        </svg>
+        Best <strong id="best">0000</strong>
+      </div>
+    </header>
+    <section aria-label="Game board">
+      <canvas width="1000" height="1000" aria-label="25 by 25 grid. Eat mice and avoid the walls and your body."></canvas>
+      <div id="prompt" role="status">
+        <h2></h2>
+        <button type="button">Press <kbd>Enter</kbd> to start</button>
+      </div>
+    </section>
+    <footer>
+      <div><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> <span>or</span> <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</div>
+      <div><kbd>Space</kbd> Pause</div>
+    </footer>
+  </main>
+</body>
+</html>

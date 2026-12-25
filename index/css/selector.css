@@ -1,0 +1,98 @@
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  color: #fffaff;
+  font-family: "Segoe UI", sans-serif;
+  background: url("../img/hills.svg") center bottom / 100% 38vh no-repeat,
+              url("../img/stars.svg") center top / 600px 400px repeat,
+              linear-gradient(#0c0b22, #19143a 51%, #482882 78%, #b367bb 94%) fixed;
+  background-attachment: fixed;
+}
+
+main {
+  width: min(100%, 1150px);
+  text-align: center;
+  padding: 48px 16px max(60px, 13vh);
+}
+
+h1 {
+  width: min(410px, 73vw);
+  margin: auto;
+  color: #fff7ec;
+  filter: drop-shadow(0 5px #ae8aff) drop-shadow(0 5px #593999) drop-shadow(0 6px #100b27);
+}
+
+h1 svg { display: block; width: 100%; }
+
+p {
+  margin: 32px 0 clamp(30px, 6vh, 62px);
+  font: bold 16px Consolas, monospace;
+  text-transform: uppercase;
+  letter-spacing: 4px;
+  color: #d9caff;
+}
+
+p::before, p::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 16px 2px;
+  background: #b38aff;
+  transform: rotate(45deg);
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 32px;
+}
+
+a {
+  width: min(260px, 100%);
+  padding: 8px;
+  color: inherit;
+  text-decoration: none;
+  background: #241e42;
+  border: 2px solid #b498ff;
+  border-radius: 20px;
+  box-shadow: inset 0 2px #ffffff21, 0 6px #6246a4, 0 10px #100b27, 0 16px 45px #08031c80;
+}
+
+img {
+  display: block;
+  border-radius: 11px;
+  width: 100%;
+  height: auto;
+}
+
+span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 10px 7px;
+  font-size: 25px;
+  font-weight: 700;
+}
+
+span::after {
+  content: "";
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #c5abff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 38 38'%3E%3Cpath fill='%23241e42' d='M15 11L27 19L15 27Z'/%3E%3C/svg%3E");
+}
+
+a:hover, a:focus-visible {
+  transform: translateY(-4px);
+  border-color: #fff;
+  background: #382c62;
+}
+a:focus-visible { outline: 3px solid white; outline-offset: 6px; }
+a:active { transform: translateY(2px); }

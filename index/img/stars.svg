@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400">
+  <g fill="#c1acff">
+    <path opacity=".6" d="M21 71h3v3h-3zM123 133h2v2h-2zM229 22h3v3h-3zM320 112h2v2h-2zM411 43h2v2h-2zM560 104h3v3h-3zM80 246h2v2h-2zM260 291h3v3h-3zM534 346h2v2h-2zM431 222h3v3h-3zM168 368h2v2h-2zM348 378h3v3h-3zM40 360h2v2h-2zM470 310h2v2h-2zM290 201h2v2h-2zM183 210h3v3h-3zM580 260h2v2h-2z"/>
+    <defs><path id="star" d="M0 -7h2v5h2v2h4v2H4v2H2v5H0V4h-2V2h-4V0h4v-2h2z"/></defs>
+    <use href="#star" x="155" y="64"/>
+    <use href="#star" x="375" y="296" fill="#ffda97"/>
+    <use href="#star" x="498" y="170" transform="scale(.75) translate(165 60)"/>
+    <use href="#star" x="100" y="300" transform="scale(.65) translate(97 161)"/>
+  </g>
+</svg>
