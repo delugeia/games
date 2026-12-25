@@ -2,7 +2,7 @@
 
 // The first byte is the level. The next four bytes select the puzzle.
 function seedLevel(value) {
-    return Math.max(1, Math.min(32, parseInt(value.slice(0, 2), 16)));
+    return Math.max(1, Math.min(levels.length, parseInt(value.slice(0, 2), 16)));
 }
 
 function randomSuffix() {
@@ -59,87 +59,15 @@ function distance(a, b) {
     return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-// Preserve the original layouts for eight-character links and saves.
-function legacyPuzzle(seed) {
-    const number = parseInt(seed, 16);
-    const level = (number >>> 27) + 1;
-    const random = generator(number);
-    const size = [5,6,6,7,7,8,8,9,9,10,11,12,12,13,14,15,16,17,17,18][level - 1]
-        ?? Math.min(25, 19 + Math.floor((level - 21) * 0.6));
-    const columns = Math.ceil(Math.sqrt(size * 1.5));
-    const rows = Math.ceil(size / columns);
-    const solution = [];
-    const edges = [];
-
-    // Build a connected grid. Each square can have at most one diagonal.
-    // Complete a triangle where the last row ends to avoid dangling corners.
-    for (let i = 0; i < size; i++) {
-        const x = i % columns;
-        const y = Math.floor(i / columns);
-        solution.push({x: 80 + 640 * x / (columns - 1), y: 80 + 640 * y / (rows - 1)});
-        if (x) edges.push([i - 1, i]);
-        if (y) edges.push([i - columns, i]);
-        if (x && y && random() < 0.28) {
-            edges.push(random() < 0.5 ? [i - columns - 1, i] : [i - columns, i - 1]);
-        }
-    }
-    const remainder = size % columns;
-    if (remainder) edges.push([size - 1, size - columns]);
-
-    // Shuffle the node identities, keeping the slots exactly one turn / size apart.
-    const ringRadius = 800 / 3;
-    const ring = solution.map((_, i) => {
-        const angle = 2 * Math.PI * i / size;
-        return {x: 400 + ringRadius * Math.sin(angle), y: 400 - ringRadius * Math.cos(angle)};
-    });
-    // The first two horizontal edges in successive rows cross in this order.
-    // This gives us a guaranteed tangled fallback even if every shuffle fails.
-    let start = ring.slice();
-    [start[1], start[columns]] = [start[columns], start[1]];
-    let best = Infinity;
-    for (let attempt = 0; attempt < 48; attempt++) {
-        // For larger grids, wind alternating rows around the ring before
-        // swapping nodes. This keeps nearby connections easier to follow.
-        const candidate = ring.slice();
-        if (size >= 10) {
-            const offset = Math.floor(random() * size);
-            candidate.push(...candidate.splice(0, offset));
-            for (let row = columns; row < size; row += 2 * columns) {
-                const reversed = candidate.slice(row, row + columns).reverse();
-                candidate.splice(row, reversed.length, ...reversed);
-            }
-            for (let k = 0; k < Math.ceil(size / 5); k++) {
-                const i = Math.floor(random() * size);
-                const j = Math.floor(random() * size);
-                [candidate[i], candidate[j]] = [candidate[j], candidate[i]];
-            }
-        } else {
-            for (let i = size - 1; i > 0; i--) {
-                const j = Math.floor(random() * (i + 1));
-                [candidate[i], candidate[j]] = [candidate[j], candidate[i]];
-            }
-        }
-        const {count} = crossings(candidate, edges);
-        const score = Math.abs(count - Math.round(size * 0.65));
-        if (count > 0 && score < best) {
-            start = candidate;
-            best = score;
-            if (!score) break;
-        }
-    }
-    return {level, edges, start, solution, locked: new Set()};
-}
-
-// Each entry describes the number of nodes in a layer and the number of
-// nested layers. A 1 in column three adds a center node. The last value is the edge count.
+// Each level specifies [nodes, connections], grouped by difficulty.
 const levels = [
-    [5,1,0,5], [6,1,0,6], [6,1,0,7], [7,1,0,8], [7,1,0,9],
-    [8,1,0,9], [8,1,0,10], [9,1,0,12], [9,1,0,13], [10,1,0,15],
-    [5,2,1,18], [6,2,0,19], [6,2,0,21], [6,2,1,24], [7,2,0,27],
-    [5,3,0,26], [8,2,0,29], [8,2,1,31], [8,2,1,33], [6,3,0,36],
-    [6,3,1,38], [7,3,0,43], [7,3,1,46], [8,3,0,52], [8,3,1,56],
-    [13,2,0,59], [9,3,0,63], [9,3,1,67], [10,3,0,73], [8,4,0,80],
-    [8,4,1,85], [10,4,0,107]
+    [5, 5], [6, 6], [6, 7], [7, 8], [7, 9],
+    [8, 9], [8, 10], [9, 12], [9, 13], [10, 15],
+    [11, 18], [12, 19], [12, 21], [13, 24], [14, 27],
+    [15, 26], [16, 29], [17, 31], [17, 33], [18, 36],
+    [19, 38], [21, 43], [22, 46], [24, 52], [25, 56],
+    [26, 59], [27, 63], [28, 67], [30, 73], [32, 80],
+    [33, 85], [40, 107]
 ];
 
 function difficulty(level) {
@@ -159,130 +87,165 @@ function shuffle(values, random) {
     return values;
 }
 
-function makePuzzle(seed) {
-    if (seed.length === 8) return legacyPuzzle(seed);
+// Build a solution from scattered points, then keep only its connections.
+// Locked vertices are sampled directly from the playable starting ring.
+function scatter(size, ring, locks, random) {
+    const points = Array.from(locks, i => ring[i]);
+    // Dense levels need few hull vertices to fit their edge budget.
+    // Place a varied corner between each pair of locks and fill the interior.
+    if (locks.length >= 3) {
+        for (let i = 0; i < locks.length; i++) {
+            const turn = locks[0] / size + (i + 0.4 + random() * 0.2) / locks.length;
+            const p = ringPoint(turn, 270 + random() * 35);
+            points.push({x: Math.round(p.x), y: Math.round(p.y)});
+        }
+    }
+    const radius = locks.length >= 3 ? 205 : 275;
+    while (points.length < size) {
+        let best;
+        let gap = 48 ** 2;
+        for (let trial = 0; trial < 96; trial++) {
+            const point = {
+                x: 115 + Math.floor(random() * 571),
+                y: 115 + Math.floor(random() * 571)
+            };
+            if ((point.x - 400) ** 2 + (point.y - 400) ** 2 > radius ** 2) continue;
+            let nearest = Infinity;
+            for (const p of points) {
+                const squared = (p.x - point.x) ** 2 + (p.y - point.y) ** 2;
+                nearest = Math.min(nearest, squared);
+            }
+            if (nearest > gap) {
+                gap = nearest;
+                best = point;
+            }
+        }
+        if (!best) return null;
+        points.push(best);
+    }
+    return points;
+}
+
+function connected(size, edges) {
+    const seen = new Set([0]);
+    for (const i of seen) {
+        for (const [a, b] of edges) {
+            if (i === a) seen.add(b);
+            if (i === b) seen.add(a);
+        }
+    }
+    return seen.size === size;
+}
+
+// Prefer short edges, with seed-dependent variation. Reject any crossing,
+// overlap or line through a third vertex before adding it to the graph.
+function planarEdges(points, target, minimum, random) {
+    const candidates = [];
+    points.forEach((p, i) => {
+        for (let j = 0; j < i; j++) {
+            candidates.push({i, j, score: distance(p, points[j]) * (0.8 + random() * 0.4)});
+        }
+    });
+    candidates.sort((a,b) => a.score - b.score);
+    const edges = [];
+    const lines = [];
+    const degree = points.map(() => 0);
+    for (const {i,j} of candidates) {
+        const line = [points[i], points[j]];
+        if (lines.some(other => conflicts(line, other))) continue;
+        if (points.some((p,k) => k !== i && k !== j && onSegment(...line, p))) continue;
+        edges.push([i,j]);
+        lines.push(line);
+        degree[i]++;
+        degree[j]++;
+    }
+    if (edges.length < target || degree.some(d => d < minimum)) return null;
+
+    // Thin the triangulation to the level's edge budget. Prefer removing
+    // edges between busy vertices, without separating any part of the graph.
+    shuffle(edges, random);
+    while (edges.length > target) {
+        edges.sort(([a,b],[c,d]) => degree[c] + degree[d] - degree[a] - degree[b]);
+        const index = edges.findIndex(([a,b], k) => degree[a] > minimum && degree[b] > minimum &&
+            connected(points.length, edges.filter((_, i) => i !== k)));
+        if (index < 0) return null;
+        const [a,b] = edges.splice(index, 1)[0];
+        degree[a]--;
+        degree[b]--;
+    }
+    return edges;
+}
+
+function irregularPuzzle(seed) {
     const level = seedLevel(seed);
     const random = generator(parseInt(seed.slice(2), 16) ^ Math.imul(level, 0x9e3779b9));
-    const [width, layers, center, target] = levels[level - 1];
-    const size = width * layers + center;
-    const ring = Array.from({length: size}, (_, i) => ringPoint(i / size));
-    const solution = [];
-    const edges = [];
-    const extras = [];
-    const locked = new Set();
-    const slots = new Map();
-    const lockCount = Math.max(0, Math.floor((level - 1) / 5) - 2);
+    const [size, target] = levels[level - 1];
+    // Normalize tiny differences in browser trigonometry before comparing distances.
+    const ring = Array.from({length: size}, (_, i) => {
+        const p = ringPoint(i / size);
+        return {x: +p.x.toFixed(9), y: +p.y.toFixed(9)};
+    });
+    const count = Math.max(0, Math.floor((level - 1) / 5) - 2);
     const offset = Math.floor(random() * size);
-
-    // Anchor outer vertices to actual starting slots, even when a center
-    // node means the number of slots isn't divisible by the polygon width.
-    for (let i = 0; i < lockCount; i++) {
-        const vertex = Math.floor(i * width / lockCount);
-        locked.add(vertex);
-        slots.set(vertex, (offset + Math.round(vertex * size / width)) % size);
-    }
-
-    // Each band is a row of convex quadrilaterals. Either diagonal is safe,
-    // but taking both would introduce a crossing in the solution.
-    for (let layer = 0; layer < layers; layer++) {
-        const radius = 800 / 3 - layer * 60;
-        for (let i = 0; i < width; i++) {
-            const a = layer * width + i;
-            const b = layer * width + (i + 1) % width;
-            const p = ringPoint(offset / size + i / width, radius);
-            solution.push(locked.has(a) ? ring[slots.get(a)] : {x: Math.round(p.x), y: Math.round(p.y)});
-            edges.push([a,b]);
-            if (layer) {
-                edges.push([a - width, a]);
-                extras.push(random() < 0.5 ? [a - width,b] : [b - width,a]);
+    const slots = Array.from({length: count}, (_, i) => (offset + Math.floor(i * size / count)) % size);
+    const locked = new Set(slots.map((_,i) => i));
+    const free = ring.filter((_,i) => !slots.includes(i));
+    for (let attempt = 0; attempt < 32; attempt++) {
+        const solution = scatter(size, ring, slots, random);
+        if (!solution) continue;
+        const edges = planarEdges(solution, target, level >= 16 ? 3 : 2, random);
+        if (!edges) continue;
+        // Give large puzzles some short, readable connections. Perturb the
+        // angular ordering before dealing nodes onto the starting ring.
+        const movable = solution.slice(count).map((_,i) => count + i);
+        const angle = i => {
+            const radians = Math.atan2(solution[i].x - 400, 400 - solution[i].y);
+            return Math.round(1e8 * (radians < 0 ? radians + 2 * Math.PI : radians));
+        };
+        const around = movable.sort((a,b) => angle(a) - angle(b));
+        let start;
+        let best = Infinity;
+        for (let trial = 0; trial < 12; trial++) {
+            const candidate = solution.slice();
+            const order = around.slice();
+            if (size < 11 || trial === 0) shuffle(order, random);
+            else {
+                for (let k = 0; k < Math.ceil(size / 7); k++) {
+                    const a = Math.floor(random() * order.length);
+                    const b = Math.floor(random() * order.length);
+                    [order[a], order[b]] = [order[b], order[a]];
+                }
+            }
+            order.forEach((i,j) => candidate[i] = free[j]);
+            const {count: tangled} = crossings(candidate, edges);
+            const score = Math.abs(tangled - size * 0.65);
+            if (tangled && score < best) {
+                start = candidate;
+                best = score;
             }
         }
+        if (start) return {level, edges, start, locked};
     }
-    const inner = Array.from({length: width}, (_, i) => (layers - 1) * width + i);
-    if (center) {
-        solution.push({x: 400, y: 400});
-        const spokes = shuffle(inner, random).map(i => [i, size - 1]);
-        edges.push(...spokes.slice(0, 3));
-        extras.push(...spokes.slice(3));
-    } else {
-        // Clip random corners from the innermost polygon to triangulate it.
-        while (inner.length > 3) {
-            const i = Math.floor(random() * inner.length);
-            inner.splice(i, 1);
-            extras.push([inner.at(i - 1), inner[i % inner.length]]);
-        }
-    }
-    edges.push(...shuffle(extras, random).slice(0, target - edges.length));
+    // Keep a bounded generation time even for unusually constrained seeds.
+    return null;
+}
 
-    // Vary the graph by replacing some original edges with unused diagonals.
-    // Retain a connected graph and at least three neighbors from Hard onward.
-    if (level >= 16) {
-        const unused = extras.filter(edge => !edges.includes(edge));
-        const degree = solution.map((_, i) => edges.filter(pair => pair.includes(i)).length);
-        for (const edge of shuffle(edges.slice(), random)) {
-            if (!unused.length) break;
-            if (edge.some(i => degree[i] <= 3)) continue;
-            const index = edges.indexOf(edge);
-            const replacement = unused.at(-1);
-            edges[index] = replacement;
-            const seen = new Set([0]);
-            for (const i of seen) {
-                for (const pair of edges) if (pair.includes(i)) pair.forEach(j => seen.add(j));
-            }
-            if (seen.size !== size) {
-                edges[index] = edge;
-                continue;
-            }
-            unused.pop();
-            edge.forEach(i => degree[i]--);
-            replacement.forEach(i => degree[i]++);
-        }
-    }
+// Shuffle the two SVG lists independently. Neither the node labels nor
+// the sequence or direction of the lines should reveal construction order.
+function makePuzzle(seed) {
+    // The zero suffix is checked for every level as a bounded fallback.
+    const graph = irregularPuzzle(seed) ?? irregularPuzzle(seed.slice(0, 2) + "00000000");
+    const random = generator(parseInt(seed.slice(2), 16) ^ 0x6c8e9cf5);
+    const order = shuffle(graph.start.map((_,i) => i), random);
+    if (order.every((id, i) => id === i)) order.push(order.shift());
+    const index = [];
+    order.forEach((old, i) => index[old] = i);
+    const start = order.map(i => graph.start[i]);
+    const locked = new Set(order.flatMap((old,i) => graph.locked.has(old) ? [i] : []));
+    const edges = shuffle(graph.edges, random).map(([a,b]) =>
+        random() < 0.5 ? [index[a], index[b]] : [index[b], index[a]]);
 
-    const occupied = new Set(slots.values());
-    const free = ring.filter((_, i) => !occupied.has(i));
-    const movable = solution.map((_,i) => i).filter(i => !locked.has(i));
-    // Wind neighboring columns in alternating directions around the ring.
-    // A few swaps add knots without making every connection span the board.
-    const order = [];
-    for (let i = 0; i < width; i++) {
-        for (let k = 0; k < layers; k++) {
-            const j = (i % 2 ? layers - k - 1 : k) * width + i;
-            if (!locked.has(j)) order.push(j);
-        }
-    }
-    if (center) order.push(size - 1);
-    const orderedSlots = ring.slice(offset).concat(ring.slice(0, offset)).filter(p => free.includes(p));
-    let start;
-    let best = Infinity;
-    for (let attempt = 0; attempt < 10; attempt++) {
-        const candidate = solution.slice();
-        if (layers === 1) {
-            shuffle(free, random);
-            movable.forEach((i,j) => candidate[i] = free[j]);
-        } else {
-            order.forEach((i,j) => candidate[i] = orderedSlots[j]);
-            for (let k = 0; k < Math.ceil(size / 8); k++) {
-                const i = movable[Math.floor(random() * movable.length)];
-                const j = movable[Math.floor(random() * movable.length)];
-                [candidate[i], candidate[j]] = [candidate[j], candidate[i]];
-            }
-        }
-        const {count} = crossings(candidate, edges);
-        const score = Math.abs(count - size * 0.65);
-        if (count && score < best) {
-            start = candidate;
-            best = score;
-        }
-    }
-    // Hard and above cannot fit on a ring without crossings (minimum degree 3).
-    // For easier puzzles, interleave the
-    // endpoints of two boundary edges for a guaranteed tangled fallback.
-    if (!start) {
-        start = ring.slice();
-        [start[1], start[2]] = [start[2], start[1]];
-    }
-    return {level, edges, start, solution, locked};
+    return {level: graph.level, start, edges, locked};
 }
 
 // Interface
@@ -293,14 +256,14 @@ let seed, puzzle, points, moves, drag, solved;
 
 function save() {
     try {
-        localStorage.setItem(saveKey, JSON.stringify({seed, points, moves}));
+        localStorage.setItem(saveKey, JSON.stringify({seed, version: 2, points, moves}));
     } catch {
         // Private browsing or storage limits should never block play.
     }
 }
 
 function validSeed(value) {
-    return /^(?:[0-9a-f]{8}|[0-9a-f]{10})$/i.test(value);
+    return /^[0-9a-f]{10}$/i.test(value);
 }
 
 function addShape(parent, tag, attributes) {
@@ -319,10 +282,11 @@ function loadPuzzle() {
     // Only the bare homepage link resumes a save. Explicit links always replay.
     if (!seed) {
         try { saved = JSON.parse(localStorage.getItem(saveKey)); } catch {}
-        seed = saved?.seed;
+        // Only restore positions recorded for the current graph layout.
+        if (saved?.version === 2) seed = saved.seed;
     }
     if (!validSeed(seed)) seed = newSeed(1);
-    history.replaceState(null, "", "#" + seed);
+    history.replaceState(null, "", location.pathname + "#" + seed);
     puzzle = makePuzzle(seed);
     points = puzzle.start.slice();
     moves = [];
@@ -387,7 +351,7 @@ function render() {
     element("undo").disabled = !moves.length;
     element("next").hidden = !solved;
     element("new").hidden = solved;
-    element("next").textContent = puzzle.level === 32 ? "Play again" : "Next level →";
+    element("next").textContent = puzzle.level === levels.length ? "Play again" : "Next level →";
     element("message").textContent = solved
         ? "Untangled! You cleared every crossing in " + moves.length + (moves.length === 1 ? " move." : " moves.")
         : puzzle.locked.size
@@ -403,7 +367,7 @@ function move(i, x, y) {
     };
     if (points.some((p,j) => i !== j && distance(p, target) < Math.min(nodeRadius * 2 + 5, distance(p, points[i])))) return;
     points[i] = target;
-    render();
+    return true;
 }
 
 function commit(i, before) {
@@ -445,7 +409,7 @@ board.onpointermove = event => {
     const p = position(event);
     const x = p.x + drag.dx, y = p.y + drag.dy;
     if (points[drag.i] === drag.before && distance({x, y}, drag.before) < 1) return;
-    move(drag.i, x, y);
+    if (move(drag.i, x, y)) render();
 };
 
 board.onpointerup = event => {
@@ -488,14 +452,19 @@ element("restart").onclick = () => {
     save();
 };
 
+function startSeed(value) {
+    if (value === seed) loadPuzzle();
+    else location.hash = value;
+}
+
 function changePuzzle(level) {
     let next;
     do { next = newSeed(level); } while (next === seed);
-    location.hash = next;
+    startSeed(next);
 }
 
 element("new").onclick = () => changePuzzle(puzzle.level);
-element("next").onclick = () => changePuzzle(Math.min(32, puzzle.level + 1));
+element("next").onclick = () => changePuzzle(Math.min(levels.length, puzzle.level + 1));
 element("copy").onclick = async () => {
     try {
         await navigator.clipboard.writeText(location.href);
@@ -553,7 +522,7 @@ element("defaults").onclick = () => {
 };
 element("done").onclick = element("close").onclick = () => options.close();
 
-for (let level = 1; level <= 32; level++) {
+for (let level = 1; level <= levels.length; level++) {
     startLevel.add(new Option("Level " + level + " · " + difficulty(level), level));
 }
 
@@ -563,14 +532,8 @@ function enteredSeed() {
 
 function updateSeed() {
     const value = enteredSeed();
-    // Older links encode the level differently. Keep the active legacy puzzle replayable.
-    if (value === seed && seed.length === 8) {
-        startLevel.value = puzzle.level;
-        seedInput.setCustomValidity("");
-        return;
-    }
     if (/^[0-9a-f]{2}/.test(value)) startLevel.value = seedLevel(value);
-    seedInput.setCustomValidity(/^[0-9a-f]{10}$/.test(value)
+    seedInput.setCustomValidity(validSeed(value)
         ? "" : "Enter ten hexadecimal characters (0–9 or a–f).");
 }
 
@@ -613,7 +576,6 @@ element("randomize").onclick = event => {
             { duration: 240, easing: "ease-out" }
         );
     }
-    if (seed.length === 8 && enteredSeed() === seed) return levelChanged();
     const prefix = enteredSeed().slice(0, 2);
     if (/^[0-9a-f]{2}$/.test(prefix)) generateDraft(prefix);
     else levelChanged();
@@ -622,8 +584,7 @@ element("startPuzzle").onsubmit = event => {
     event.preventDefault();
     const value = enteredSeed();
     selection.close();
-    if (value === seed) loadPuzzle();
-    else location.hash = value;
+    startSeed(value);
 };
 
 window.addEventListener("hashchange", loadPuzzle);
