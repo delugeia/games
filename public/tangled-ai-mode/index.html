@@ -3,10 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tangled</title>
+  <title>Tangled AI Mode</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="challenges.js?round=10"></script>
-  <script defer src="game.js?round=10"></script>
+  <script defer src="progression.js"></script>
+  <script defer src="game.js"></script>
 </head>
 <body>
   <a href="/">← Games</a>
@@ -63,6 +64,10 @@
       <button id="new"><svg viewBox="0 0 24 24"><path d="M3 6C12 6 12 18 20 18M17 15L20 18L17 21M3 18Q7 18 9 15M14 9Q16 6 20 6M17 3L20 6L17 9"/></svg>New puzzle</button>
       <button id="next" hidden>Next level →</button>
     </div>
+    <details id="guide" hidden>
+      <summary><strong id="topic"></strong> <span>Level rules</span></summary>
+      <ul id="ruleList"></ul>
+    </details>
     <p id="message" role="status"></p>
   </main>
   <dialog id="options" aria-labelledby="settingsTitle">
@@ -92,7 +97,8 @@
     </div>
     <form id="startPuzzle">
       <label for="startLevel">Starting level</label>
-      <select id="startLevel"></select>
+      <select id="startLevel" aria-describedby="levelNote"></select>
+      <div id="levelNote"></div>
       <label for="seedInput">Seed</label>
       <div class="row">
         <input id="seedInput" required autocomplete="off" spellcheck="false">

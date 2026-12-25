@@ -144,3 +144,11 @@ label[for=indicators] { margin: 0; cursor: pointer }
     #copy svg { display: none }
     code { padding: 0; border: none }
 }
+#levelNote { color: #acd2e4; font-size: 14px; margin: 7px 0 14px }
+#guide { margin: 12px 0 0; border-radius: 10px; background: #13243f }
+#guide summary { cursor: pointer; padding: 10px 14px; color: #83ebfb; font-size: 14px }
+#guide summary span { float: right; color: #c3d1ef }
+#ruleList { padding: 0 25px 14px 34px; margin: 0; font-size: 14px; line-height: 1.55 }
+#ruleList li + li { margin-top: 5px }
+#guide:not([hidden]) + #message { line-height: 1.5; margin: 9px auto; font-variant-numeric: tabular-nums }
+main:has(#guide:not([hidden])) { width: min(94%, 850px, max(490px, 100svh - 360px)) }

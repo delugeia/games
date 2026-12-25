@@ -2,7 +2,7 @@
 
 // The first byte is the level. The next four bytes select the puzzle.
 function seedLevel(value) {
-    return Math.max(1, Math.min(levels.length, parseInt(value.slice(0, 2), 16)));
+    return Math.max(1, Math.min(maxLevel, parseInt(value.slice(0, 2), 16)));
 }
 
 function randomSuffix() {
@@ -70,7 +70,24 @@ const levels = [
     [33, 85], [40, 107]
 ];
 
+// New levels use the same rules as the competition, with a fresh layout per seed.
+const challenges = [
+    ["Obstacles", "Steer every line around the purple discs. Gold nodes stay fixed."],
+    ["Landing rings", "Place each blue node in a different green ring. Some rings are spare."],
+    ["Line lengths", "Keep every line within the length range. Orange lines need adjusting."],
+    ["Bends", "Form one loop. Follow the straight and right-angle marks."],
+    ["Enclosures", "Keep all stars inside the loop and all purple discs outside."],
+    ["Diagonals", "There are no fixed nodes. Use exactly the requested number of diagonals."],
+    ["Row targets", "Match the number of occupied rings in each row and column."],
+    ["Bend pairs", "Give nodes with matching numbers the same type of bend."],
+    ["Alignment", "Align matching numbers and enclose the right number of empty rings."],
+    ["Knight links", "Add chess-knight steps. Only empty diamond rings count toward the enclosure target."]
+];
+
+const maxLevel = levels.length + challenges.length;
+
 function difficulty(level) {
+    if (level > levels.length) return challenges[level - levels.length - 1][0];
     return ["Beginner","Easy","Medium","Hard","Expert","Master","Insane"][Math.floor((level - 1) / 5)];
 }
 
@@ -233,6 +250,10 @@ function irregularPuzzle(seed) {
 // Shuffle the two SVG lists independently. Neither the node labels nor
 // the sequence or direction of the lines should reveal construction order.
 function makePuzzle(seed) {
+    const level = seedLevel(seed);
+    if (level > levels.length) {
+        return generateChallenge(seed,level) ?? generateChallenge(seed.slice(0,2) + "00000000",level);
+    }
     const challenge = challengeBoards[seed];
     if (challenge) return {...challenge, locked: new Set(challenge.locked)};
     // The zero suffix is checked for every level as a bounded fallback.
@@ -296,6 +317,29 @@ function hitsDisc(a, b, disc) {
     return Math.hypot(a.x + t*dx - disc.x, a.y + t*dy - disc.y) < disc.r;
 }
 
+// Allow about 20 degrees of slack so pointer placement needn't be exact.
+function bendKind(i, coords, edges) {
+    const [a,b] = edges.filter(pair => pair.includes(i))
+        .map(pair => coords[pair.find(j => j !== i)]);
+    const p = coords[i];
+    const cosine = ((a.x-p.x)*(b.x-p.x) + (a.y-p.y)*(b.y-p.y)) / (distance(p,a)*distance(p,b));
+    if (cosine <= -0.94) return "I";
+    if (Math.abs(cosine) <= 0.34) return "L";
+    return "oblique";
+}
+
+// A ray from a point inside a simple loop meets its boundary an odd
+// number of times. Count just one endpoint at each vertex on the ray.
+function insideLoop({x,y}, coords, edges) {
+    let inside = false;
+    for (const [i,j] of edges) {
+        const a = coords[i], b = coords[j];
+        if ((a.y > y) === (b.y > y)) continue;
+        if (a.x + (y-a.y) * (b.x-a.x) / (b.y-a.y) > x) inside = !inside;
+    }
+    return inside;
+}
+
 // Interface
 const element = id => document.getElementById(id);
 const board = element("board");
@@ -305,7 +349,7 @@ let seed, puzzle, points, moves, drag, solved;
 
 function save() {
     try {
-        localStorage.setItem(saveKey, JSON.stringify({seed, version: 2, points, moves}));
+        localStorage.setItem(saveKey, JSON.stringify({seed, level: puzzle.level, version: 2, points, moves}));
     } catch {
         // Private browsing or storage limits should never block play.
     }
@@ -320,6 +364,41 @@ function addShape(parent, tag, attributes) {
     for (const key in attributes) shape.setAttribute(key, attributes[key]);
     element(parent).append(shape);
     return shape;
+}
+
+function challengeInfo(level) {
+    return challenges[level - levels.length - 1];
+}
+
+// Explain the new rule up front, with the full set available during play.
+function showRules(level) {
+    const info = challengeInfo(level);
+    element("guide").hidden = !info;
+    element("guide").open = false;
+    if (!info) return;
+    element("topic").textContent = info[0];
+    const rules = ["Remove all crossings and keep lines clear of the purple discs."];
+    if (puzzle.locked.size) rules.push("Gold nodes are fixed.");
+    if (puzzle.docks.length) {
+        const extra = puzzle.docks.length + puzzle.locked.size - points.length;
+        rules.push("Center each blue node in a different green ring. " +
+            (extra ? "Leave " + extra + " rings empty." : "Fill every ring."));
+    }
+    if (puzzle.band) rules.push("Orange lines need adjusting. Their length must be " + puzzle.band.join("–") + " board units.");
+    if (puzzle.bends) rules.push("Form one loop. I means straight and L means a right angle. Pink rims flag unmet node clues.");
+    if (puzzle.stars) rules.push("Enclose every star completely and keep all purple discs outside.");
+    if (puzzle.diagonals) rules.push("Use neighboring rings with exactly " + puzzle.diagonals + " diagonal links." +
+        (puzzle.knights ? " The only exceptions are four knight links, each spanning two columns and one row or vice versa." : ""));
+    if (puzzle.margins) rules.push("Border numbers give the required occupied rings in each row and column. Green means correct, pink means too many.");
+    if (puzzle.pairs) rules.push(puzzle.aligned ? "Matching numbers must share a row or column." :
+        "Matching numbers need the same bend type. Both must be straight, both right angles or both oblique.");
+    if (puzzle.pockets !== undefined) rules.push("Enclose exactly " + puzzle.pockets +
+        (puzzle.gems ? " empty rings marked with a cyan diamond." : " empty ring centers."));
+    element("ruleList").replaceChildren(...rules.map(text => {
+        const item = document.createElement("li");
+        item.textContent = text;
+        return item;
+    }));
 }
 
 function loadPuzzle() {
@@ -339,11 +418,14 @@ function loadPuzzle() {
     puzzle = makePuzzle(seed);
     points = puzzle.start.slice();
     moves = [];
-    if (saved?.seed === seed && saved.points?.length === points.length && Array.isArray(saved.moves) && saved.moves.length) {
+    // Older saves capped every prefix above 20 hex at level 32.
+    const sameLevel = saved?.level === puzzle.level || (saved?.level == null && puzzle.level <= levels.length);
+    if (saved?.seed === seed && sameLevel && saved.points?.length === points.length && Array.isArray(saved.moves) && saved.moves.length) {
         points = saved.points;
         moves = saved.moves;
     }
     const level = puzzle.level;
+    showRules(level);
     element("seed").textContent = "#" + seed;
     element("nodeCount").textContent = points.length;
     element("level").textContent = level;
@@ -412,29 +494,6 @@ function loadPuzzle() {
     save();
 }
 
-// Allow about 20 degrees of slack so pointer placement needn't be exact.
-function bendKind(i) {
-    const [a,b] = puzzle.edges.filter(pair => pair.includes(i))
-        .map(pair => points[pair.find(j => j !== i)]);
-    const p = points[i];
-    const cosine = ((a.x-p.x)*(b.x-p.x) + (a.y-p.y)*(b.y-p.y)) / (distance(p,a)*distance(p,b));
-    if (cosine <= -0.94) return "I";
-    if (Math.abs(cosine) <= 0.34) return "L";
-    return "oblique";
-}
-
-// A ray from a point inside a simple loop meets its boundary an odd
-// number of times. Count just one endpoint at each vertex on the ray.
-function insideLoop({x,y}) {
-    let inside = false;
-    for (const [i,j] of puzzle.edges) {
-        const a = points[i], b = points[j];
-        if ((a.y > y) === (b.y > y)) continue;
-        if (a.x + (y-a.y) * (b.x-a.x) / (b.y-a.y) > x) inside = !inside;
-    }
-    return inside;
-}
-
 function render() {
     const {count, marked} = crossings(points, puzzle.edges);
     let blocked = 0;
@@ -473,12 +532,12 @@ function render() {
     }
     const wrongBends = new Set();
     for (const [i,kind] of Object.entries(puzzle.bends ?? {})) {
-        if (bendKind(Number(i)) !== kind) wrongBends.add(Number(i));
+        if (bendKind(Number(i), points, puzzle.edges) !== kind) wrongBends.add(Number(i));
     }
     for (const [a,b] of puzzle.pairs ?? []) {
         const match = puzzle.aligned
             ? sites[a] && sites[b] && (sites[a].x === sites[b].x || sites[a].y === sites[b].y)
-            : bendKind(a) === bendKind(b);
+            : bendKind(a, points, puzzle.edges) === bendKind(b, points, puzzle.edges);
         if (!match) {
             wrongBends.add(a);
             wrongBends.add(b);
@@ -488,13 +547,13 @@ function render() {
     const pockets = puzzle.pockets === undefined ? 0 :
         puzzle.docks.filter(spot => !occupied.has(spot) &&
             (!puzzle.gems || puzzle.gems.some(g => g.x === spot.x && g.y === spot.y)) &&
-            insideLoop(spot)).length;
+            insideLoop(spot, points, puzzle.edges)).length;
     if (puzzle.stars) {
         for (const star of puzzle.stars) {
             const touching = puzzle.edges.some(([a,b]) => hitsDisc(points[a], points[b], {...star,r:10}));
-            if (touching || !insideLoop(star)) misplaced++;
+            if (touching || !insideLoop(star, points, puzzle.edges)) misplaced++;
         }
-        misplaced += puzzle.discs.filter(insideLoop).length;
+        misplaced += puzzle.discs.filter(d => insideLoop(d, points, puzzle.edges)).length;
     }
     // Count diagonals by their landing sites, allowing the player to drop
     // anywhere inside each ring without turning a row into a diagonal.
@@ -551,10 +610,28 @@ function render() {
     element("undo").disabled = !moves.length;
     element("next").hidden = !solved;
     element("new").hidden = solved;
-    element("next").textContent = puzzle.level === levels.length ? "Play again" : "Next level →";
+    element("next").textContent = puzzle.level === maxLevel ? "Play again" : "Next level →";
     element("message").textContent = solved
         ? "Untangled! You cleared every crossing in " + moves.length + (moves.length === 1 ? " move." : " moves.")
-        : puzzle.knights
+        : levelProgress() ?? archiveMessage();
+
+    function levelProgress() {
+        const info = challengeInfo(puzzle.level);
+        if (!info) return null;
+        const checks = ["Blocked lines " + blocked];
+        if (puzzle.docks.length) checks.push("Undocked " + undocked);
+        if (puzzle.band) checks.push("Orange lines " + stretched.size);
+        if (puzzle.bends) checks.push("Pink nodes " + wrongBends.size);
+        if (puzzle.stars) checks.push("Wrong sides " + misplaced);
+        if (puzzle.diagonals) checks.push("Diagonals " + diagonals + "/" + puzzle.diagonals);
+        if (puzzle.margins) checks.push("Unmet borders " + missedTargets);
+        if (puzzle.pockets !== undefined) checks.push((puzzle.gems ? "Diamonds " : "Empty rings ") + pockets + "/" + puzzle.pockets);
+        if (puzzle.knights) checks.push("Knights " + knightCount + "/" + puzzle.knights);
+        return checks.join("  ·  ");
+    }
+
+    function archiveMessage() {
+        return puzzle.knights
         ? "One uncrossed loop. Enclose stars, exclude purple discs. One ring per node. Borders count occupied rings. Match numbers by row or column. I straight, L right angle. Pink errors: " +
           wrongBends.size + ". Use adjacent sites except for 2×1 knight links. Orange = illegal step or length outside 68–171. Knights " +
           knightCount + "/" + puzzle.knights + " · Diagonals " + diagonals + "/" + puzzle.diagonals + " · Empty diamonds inside " +
@@ -581,6 +658,7 @@ function render() {
         : puzzle.locked.size
         ? "Gold nodes are locked. Move the blue nodes until no lines cross."
         : "Drag the nodes until no lines cross. Or use Tab to select a node and arrow keys to move it.";
+    }
 }
 
 function move(i, x, y) {
@@ -688,7 +766,7 @@ function changePuzzle(level) {
 }
 
 element("new").onclick = () => changePuzzle(puzzle.level);
-element("next").onclick = () => changePuzzle(Math.min(levels.length, puzzle.level + 1));
+element("next").onclick = () => changePuzzle(Math.min(maxLevel, puzzle.level + 1));
 element("copy").onclick = async () => {
     try {
         await navigator.clipboard.writeText(location.href);
@@ -746,7 +824,7 @@ element("defaults").onclick = () => {
 };
 element("done").onclick = element("close").onclick = () => options.close();
 
-for (let level = 1; level <= levels.length; level++) {
+for (let level = 1; level <= maxLevel; level++) {
     startLevel.add(new Option("Level " + level + " · " + difficulty(level), level));
 }
 
@@ -757,6 +835,8 @@ function enteredSeed() {
 function updateSeed() {
     const value = enteredSeed();
     if (/^[0-9a-f]{2}/.test(value)) startLevel.value = seedLevel(value);
+    const info = challengeInfo(Number(startLevel.value));
+    element("levelNote").textContent = info ? info[1] : "Choose levels 33–42 for the AI challenges.";
     seedInput.setCustomValidity(validSeed(value)
         ? "" : "Enter ten hexadecimal characters (0–9 or a–f).");
 }
