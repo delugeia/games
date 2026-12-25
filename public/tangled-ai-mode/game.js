@@ -359,6 +359,12 @@ function loadPuzzle() {
     for (const {x,y,r} of puzzle.discs) {
         addShape("discs", "circle", {cx:x, cy:y, r, style:"fill:#853ec6;stroke:#e6b8ff;stroke-width:2"});
     }
+    for (const {x,y} of puzzle.stars ?? []) {
+        addShape("discs","path", {
+            d:"M0 -10 3 -3 10 -3 5 2 6 9 0 5 -6 9 -5 2 -10 -3 -3 -3Z",
+            transform:"translate(" + x + " " + y + ")", fill:"#ffdf68"
+        });
+    }
     for (const edge of puzzle.edges) addShape("lines", "line", {});
     for (const [i,kind] of Object.entries(puzzle.bends ?? {})) {
         addShape("locks", "path", {
@@ -393,6 +399,18 @@ function bendFits(i, kind) {
     return kind === "I" ? cosine <= -0.94 : Math.abs(cosine) <= 0.34;
 }
 
+// A ray from a point inside a simple loop meets its boundary an odd
+// number of times. Count just one endpoint at each vertex on the ray.
+function insideLoop({x,y}) {
+    let inside = false;
+    for (const [i,j] of puzzle.edges) {
+        const a = points[i], b = points[j];
+        if ((a.y > y) === (b.y > y)) continue;
+        if (a.x + (y-a.y) * (b.x-a.x) / (b.y-a.y) > x) inside = !inside;
+    }
+    return inside;
+}
+
 function render() {
     const {count, marked} = crossings(points, puzzle.edges);
     let blocked = 0;
@@ -424,7 +442,15 @@ function render() {
     for (const [i,kind] of Object.entries(puzzle.bends ?? {})) {
         if (!bendFits(Number(i), kind)) wrongBends.add(Number(i));
     }
-    solved = count === 0 && blocked === 0 && undocked === 0 && !stretched.size && !wrongBends.size && !drag;
+    let misplaced = 0;
+    if (puzzle.stars) {
+        for (const star of puzzle.stars) {
+            const touching = puzzle.edges.some(([a,b]) => hitsDisc(points[a], points[b], {...star,r:10}));
+            if (touching || !insideLoop(star)) misplaced++;
+        }
+        misplaced += puzzle.discs.filter(insideLoop).length;
+    }
+    solved = !count && !blocked && !undocked && !stretched.size && !wrongBends.size && !misplaced && !drag;
     document.body.classList.toggle("won", solved);
     puzzle.edges.forEach(([a,b], i) => {
         const line = element("lines").children[i];
@@ -462,6 +488,9 @@ function render() {
     element("next").textContent = puzzle.level === levels.length ? "Play again" : "Next level →";
     element("message").textContent = solved
         ? "Untangled! You cleared every crossing in " + moves.length + (moves.length === 1 ? " move." : " moves.")
+        : puzzle.stars
+        ? "Make one uncrossed loop with stars fully inside and purple discs outside. One ring per blue node, 20 spare. I = straight, L = right angle. Orange = outside 68–102 units. Wrong sides: " +
+          misplaced + " · Pink bends: " + wrongBends.size + " · Lengths: " + stretched.size + " · Undocked: " + undocked + " · Blocked: " + blocked
         : puzzle.bends
         ? "Fill the rings without crossings or purple hits. I = straight, L = right angle, blank = either. Pink rim = wrong bend. Orange = outside 68–102 units. Bends: " +
           wrongBends.size + " · Lengths: " + stretched.size + " · Undocked: " + undocked + " · Blocked: " + blocked
