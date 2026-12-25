@@ -312,6 +312,7 @@ function addShape(parent, tag, attributes) {
 
 function loadPuzzle() {
     options.close();
+    selection.close();
     drag = null;
     let saved;
     seed = location.hash.slice(1).toLowerCase();
@@ -506,6 +507,7 @@ element("copy").onclick = async () => {
 
 // Appearance belongs to this browser, independently of shared seeds and saves.
 const options = element("options");
+const selection = element("selection");
 const size = element("size");
 const weight = element("weight");
 const indicators = element("indicators");
@@ -587,11 +589,17 @@ function levelChanged() {
 }
 
 element("settings").onclick = () => {
-    seedInput.value = seed;
-    updateSeed();
     options.showModal();
     options.scrollTop = 0;
 };
+
+element("choose").onclick = () => {
+    seedInput.value = seed;
+    updateSeed();
+    selection.showModal();
+    selection.scrollTop = 0;
+};
+element("closeSelection").onclick = () => selection.close();
 
 startLevel.onchange = levelChanged;
 seedInput.oninput = updateSeed;
@@ -613,7 +621,7 @@ element("randomize").onclick = event => {
 element("startPuzzle").onsubmit = event => {
     event.preventDefault();
     const value = enteredSeed();
-    options.close();
+    selection.close();
     if (value === seed) loadPuzzle();
     else location.hash = value;
 };

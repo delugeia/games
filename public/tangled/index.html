@@ -22,6 +22,13 @@
         <svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="3"/><path d="M5 16H4Q2 16 2 14V5Q2 2 5 2H14Q16 2 16 5"/></svg>
         <span>Copy link</span>
       </button>
+      <button id="choose" title="Game selection" aria-label="Game selection" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2 2h5v5H2z M9.5 2h5v5h-5z M17 2h5v5h-5z
+                   M2 9.5h5v5H2z M9.5 9.5h5v5h-5z M17 9.5h5v5h-5z
+                   M2 17h5v5H2z M9.5 17h5v5h-5z M17 17h5v5h-5z"/>
+        </svg>
+      </button>
       <button id="settings" title="Settings" aria-label="Settings" aria-haspopup="dialog">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M10 2h4l.5 2.5 2.4 1.4 2.5-.8 2 3.5-1.9 1.9v3l1.9 1.9-2 3.5-2.5-.8-2.4 1.4L14 22h-4l-.5-2.5-2.4-1.4-2.5.8-2-3.5 1.9-1.9v-3L2.6 8.6l2-3.5 2.5.8 2.4-1.4Z"/>
@@ -74,8 +81,13 @@
       <button id="defaults">Reset sizes</button>
     </div>
     <button id="done">Done</button>
+  </dialog>
+  <dialog id="selection" aria-labelledby="selectionTitle">
+    <div class="row">
+      <h2 id="selectionTitle">Game selection</h2>
+      <button id="closeSelection" aria-label="Close game selection">×</button>
+    </div>
     <form id="startPuzzle">
-      <h3>New puzzle</h3>
       <label for="startLevel">Starting level</label>
       <select id="startLevel"></select>
       <label for="seedInput">Seed</label>
