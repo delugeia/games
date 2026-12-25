@@ -421,11 +421,13 @@ function render() {
         }
     });
     const occupied = new Set();
+    const sites = [];
     let undocked = 0;
     if (puzzle.docks.length) {
         points.forEach((p,i) => {
             if (puzzle.locked.has(i)) return;
             const spot = puzzle.docks.find(d => distance(p,d) <= 15);
+            sites[i] = spot;
             if (!spot || occupied.has(spot)) undocked++;
             else occupied.add(spot);
         });
@@ -450,7 +452,12 @@ function render() {
         }
         misplaced += puzzle.discs.filter(insideLoop).length;
     }
-    solved = !count && !blocked && !undocked && !stretched.size && !wrongBends.size && !misplaced && !drag;
+    // Count diagonals by their landing sites, allowing the player to drop
+    // anywhere inside each ring without turning a row into a diagonal.
+    const diagonals = puzzle.diagonals === undefined ? 0 : puzzle.edges.filter(([a,b]) =>
+        sites[a] && sites[b] && sites[a].x !== sites[b].x && sites[a].y !== sites[b].y).length;
+    const rightQuota = puzzle.diagonals === undefined || diagonals === puzzle.diagonals;
+    solved = !count && !blocked && !undocked && !stretched.size && !wrongBends.size && !misplaced && rightQuota && !drag;
     document.body.classList.toggle("won", solved);
     puzzle.edges.forEach(([a,b], i) => {
         const line = element("lines").children[i];
@@ -489,7 +496,9 @@ function render() {
     element("message").textContent = solved
         ? "Untangled! You cleared every crossing in " + moves.length + (moves.length === 1 ? " move." : " moves.")
         : puzzle.stars
-        ? "Make one uncrossed loop with stars fully inside and purple discs outside. One ring per blue node, 20 spare. I = straight, L = right angle. Orange = outside 68–102 units. Wrong sides: " +
+        ? "Make one uncrossed loop with stars fully inside and purple discs outside. One ring per blue node, 20 spare. I = straight, L = right angle. Orange = outside " +
+          puzzle.band.join("–") + " units. " +
+          (puzzle.diagonals === undefined ? "" : "Diagonals: " + diagonals + " of exactly " + puzzle.diagonals + ". ") + "Wrong sides: " +
           misplaced + " · Pink bends: " + wrongBends.size + " · Lengths: " + stretched.size + " · Undocked: " + undocked + " · Blocked: " + blocked
         : puzzle.bends
         ? "Fill the rings without crossings or purple hits. I = straight, L = right angle, blank = either. Pink rim = wrong bend. Orange = outside 68–102 units. Bends: " +
