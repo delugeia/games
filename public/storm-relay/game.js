@@ -59,6 +59,38 @@ byId('audio').onclick=e=>{
   if(mode==='play' && e.detail) e.currentTarget.blur()
 }
 
+// Fullscreen the entire page so the HUD and touch controls stay with the canvas.
+const fullscreen=byId('fullscreen')
+const root=document.documentElement
+const webkit=typeof root.requestFullscreen!=='function'
+const enterFull=webkit?root.webkitRequestFullscreen:root.requestFullscreen
+const exitFull=webkit?document.webkitExitFullscreen:document.exitFullscreen
+function inFullscreen() {
+  return (webkit?document.webkitFullscreenElement:document.fullscreenElement)===root
+}
+function syncFullscreen() {
+  const active=inFullscreen()
+  const allowed=webkit?document.webkitFullscreenEnabled:document.fullscreenEnabled
+  fullscreen.hidden=!active && !allowed
+  fullscreen.classList.toggle('active',active)
+  fullscreen.title=active?'Exit fullscreen':'Enter fullscreen'
+  fullscreen.setAttribute('aria-label',fullscreen.title)
+}
+if(typeof enterFull==='function' && typeof exitFull==='function') {
+  syncFullscreen()
+  document.addEventListener(webkit?'webkitfullscreenchange':'fullscreenchange',syncFullscreen)
+  fullscreen.onclick=async e=>{
+    if(e.detail) fullscreen.blur()
+    try {
+      if(inFullscreen()) await exitFull.call(document)
+      else await enterFull.call(root)
+    } catch {
+      // A browser can deny the request even after reporting support.
+      syncFullscreen()
+    }
+  }
+}
+
 // Each thumb owns a distinct pointer so shooting never cancels steering.
 const keys=new Set(), pad=byId('pad'), stick=byId('stick'), fire=byId('fire')
 let origin=null, fireId=null, dx=0, dy=0
@@ -115,6 +147,7 @@ function input() {
     fire:prefs.auto || fireId!==null || keys.has('Space')}
 }
 window.addEventListener('keydown',e=>{
+  if(e.code==='Escape' && inFullscreen()) return
   if(mode==='paused' && ['Escape','KeyP'].includes(e.code)) {
     if(!e.repeat) resume()
     return

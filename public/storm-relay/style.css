@@ -8,7 +8,13 @@ a,button { color:inherit; text-decoration:none; font:inherit; cursor:pointer; to
 a,header button { display:grid; place-items:center; background:none; border:none; padding:0 10px }
 header button { font-size:24px }
 svg { width:24px }
+#fullscreen:not(.active) path:last-child, #fullscreen.active path:first-child { display:none }
 #best { margin-left:auto; color:#ffd66a; letter-spacing:.08em }
+@media(max-width:360px) {
+  header { gap:0 }
+  header a { padding:0 5px }
+  #best { letter-spacing:0 }
+}
 #audio[aria-pressed=false] { opacity:.55; background:linear-gradient(45deg,transparent 48%,#ff6476 49% 51%,transparent 52%) center/26px 26px no-repeat }
 main { margin:auto; width:min(100%, calc((100dvh - 140px)*2),1600px); position:relative }
 #screen { position:relative; isolation:isolate; container-type:inline-size }
