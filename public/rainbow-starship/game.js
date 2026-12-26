@@ -1,6 +1,8 @@
 import { launch, step, clamp, finish, lerp, gates, enemies, score, targetTime } from './flight.js';
 import { draw } from './view.js';
 
+import { enableSound, playEvents } from './sound.js';
+
 const find = selector => document.querySelector(selector);
 const panel = find('section');
 const canvas = find('canvas');
@@ -13,6 +15,32 @@ const fine = matchMedia('(pointer:fine)');
 const preference = 'rainbow-starship.v1.swap';
 let swapped = false;
 try { swapped = localStorage.getItem(preference) === 'true'; } catch {}
+const background = find('#background');
+const sound = find('#sound');
+const options = find('#options');
+const settingsKey = 'rainbow-starship.v1.presentation';
+let grid = false;
+let audible = true;
+try {
+  const saved = JSON.parse(localStorage.getItem(settingsKey));
+  grid = saved?.grid === true;
+  audible = saved?.audible !== false;
+} catch {}
+
+function updateOptions() {
+  background.textContent = grid ? 'Scene: Grid' : 'Scene: Space';
+  sound.textContent = audible ? 'Sound: On' : 'Sound: Off';
+  try { localStorage.setItem(settingsKey,JSON.stringify({grid,audible})); } catch {}
+}
+background.onclick = () => {
+  grid = !grid;
+  updateOptions();
+};
+sound.onclick = () => {
+  audible = !audible;
+  enableSound(audible);
+  updateOptions();
+};
 let ship = launch();
 let previous = ship;
 let mode = 'ready';
@@ -51,7 +79,8 @@ function menu(next) {
   mode = next;
   panel.hidden = playing();
   pause.disabled = !playing();
-  swap.hidden = next !== 'settings';
+  options.hidden = next !== 'settings';
+  if (!options.hidden) updateOptions();
   if (playing()) return;
   const done = ship.lost || ship.z === finish;
   panel.classList.toggle('report',done && next === 'done');
@@ -66,6 +95,7 @@ function menu(next) {
 }
 
 start.onclick = () => {
+  enableSound(audible);
   if (ship.lost || ship.z === finish) previous = ship = launch();
   menu('flight');
 };
@@ -173,13 +203,14 @@ function frame(now) {
     const steer = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
     const throttle = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
     step(ship,{...input, steer:steer || input.steer, throttle:throttle || input.throttle},dt);
+    playEvents(previous,ship);
     pending -= dt;
     if (ship.lost || ship.z >= finish) menu('done');
   }
   if (!playing()) pending = 0;
   const view = {...ship};
   if (playing()) for (const key of ['x','z','bank']) view[key] = lerp(previous[key],ship[key],pending/dt);
-  draw(canvas,view,input,playing());
+  draw(canvas,view,input,playing(),grid);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

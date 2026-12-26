@@ -4,7 +4,7 @@ export const gates = [
   [50,0], [95,0], [140,0], [190,-5], [240,4],
   [295,0], [345,-6], [410,4,'shield'], [465,-4],
   [510,0,'power'], [565,0]
-].map(([z,x,type='standard']) => ({x,y:0,z,type,radius:4.5}));
+].map(([z,x,type='standard']) => ({x,y:.6,z,type,radius:4.5}));
 
 // Each interceptor takes one shot. The first starts charging farther away.
 // Staggered heights keep the formation visible above the ring line.
@@ -117,8 +117,8 @@ export function step(ship,input,dt) {
   ship.speed = clamp(ship.speed + input.throttle*dt*.55, .65, 1.5);
   dt = Math.min(dt,(finish-ship.z)/(ship.speed*10));
   ship.time += dt;
-  ship.bank = lerp(ship.bank,input.steer,dt*10);
-  ship.x = clamp(ship.x + ship.bank*dt*4,-13,8);
+  ship.bank = lerp(ship.bank,input.steer,dt*22);
+  ship.x = clamp(ship.x + ship.bank*dt*5.2,-13,8);
   ship.z = Math.min(finish,ship.z + ship.speed*dt*10);
   for (const key of ['pulse','protection','shot','twin']) ship[key] = Math.max(0,ship[key]-dt);
   for (const burst of ship.bursts) burst.life -= dt;

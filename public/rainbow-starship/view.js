@@ -35,7 +35,113 @@ function label(text,x,y,size,color='white',align='center') {
   ctx.font = 'bold '+size+'px monospace';
   ctx.fillText(text,x,y);
 }
-function scenery(ship) {
+// Paint distant details once. Only the near stars need perspective every frame.
+function makeSky() {
+  const sky = document.createElement('canvas');
+  sky.width = 900;
+  sky.height = 1360;
+  const brush = sky.getContext('2d');
+  brush.scale(2,2);
+  brush.fillStyle = '#050720';
+  brush.fillRect(0,0,450,680);
+  let seed = 42;
+  function random() {
+    seed = (seed*16807)%2147483647;
+    return seed/2147483647;
+  }
+  function glow(x,y,r,color) {
+    const cloud = brush.createRadialGradient(x,y,0,x,y,r);
+    cloud.addColorStop(0,color);
+    cloud.addColorStop(1,'transparent');
+    brush.fillStyle = cloud;
+    brush.fillRect(x-r,y-r,r*2,r*2);
+  }
+  brush.globalCompositeOperation = 'lighter';
+  for (let i=0;i<850;i++) {
+    const x = random()*500-25;
+    const y = 465-x*.8+Math.sin(x/45)*24+(random()+random()-1)*160;
+    const tint = x<140 ? '#2254cd14' : x<320 ? '#6938cb10' : '#ca397a16';
+    glow(x,y,4+random()*52,tint);
+  }
+  brush.globalCompositeOperation = 'source-over';
+  glow(225,270,175,'#040523ea');
+  for (let i=0;i<1200;i++) {
+    const x = random()*450;
+    const y = random()*680;
+    const r = .25+random()**6;
+    brush.fillStyle = i%3 ? '#d5e6ff97' : '#ffaafc91';
+    brush.fillRect(x,y,r,r);
+    if (i%67===0) {
+      glow(x,y,7,'#72cfff99');
+      brush.fillStyle = 'white';
+      brush.fillRect(x-.35,y-3,.7,6);
+      brush.fillRect(x-2,y-.35,4,.7);
+    }
+  }
+  // Draw the back half of the rings before the planet and the front half after.
+  function planet(x,y,r,ringed) {
+    brush.save();
+    brush.translate(x,y);
+    brush.rotate(-.32);
+    glow(0,0,r*1.45,'#579affbd');
+    function arc(start) {
+      for (const band of [1.35,1.5,1.58,1.8]) {
+        brush.beginPath();
+        brush.ellipse(0,0,r*band,r*band*.21,0,start,start+Math.PI);
+        brush.strokeStyle = '#a5c9ff8a';
+        brush.lineWidth = band===1.5 ? 4 : 1;
+        brush.stroke();
+      }
+    }
+    if (ringed) arc(Math.PI);
+    const shade = brush.createRadialGradient(-r*.33,r*.18,r*.48,0,0,r);
+    shade.addColorStop(0,'#0b0b30');
+    shade.addColorStop(.65,'#322574');
+    shade.addColorStop(.94,ringed?'#5b90f9':'#ff829f');
+    shade.addColorStop(1,'#d5faff');
+    brush.fillStyle = shade;
+    brush.beginPath();
+    brush.arc(0,0,r,0,tau);
+    brush.fill();
+    if (ringed) arc(0);
+    brush.restore();
+  }
+  planet(88,159,39,true);
+  planet(376,355,15,false);
+  return sky;
+}
+
+let sky;
+function space(ship) {
+  sky ??= makeSky();
+  ctx.drawImage(sky,-25-ship.x*.6,0,450,680);
+  // Cycle stars from the vanishing point to the edges as distance advances.
+  for (let i=1;i<=155;i++) {
+    const depth = 1+(i*31.35+640-ship.z)%64;
+    const angle = i*2.4;
+    const radius = 6+i%19;
+    const dx = (radius*Math.cos(angle)-ship.x*.6)*320/depth;
+    const dy = radius*Math.sin(angle)*320/depth;
+    if (Math.abs(dx)>205 || dy < -235 || dy>460) continue;
+    const tail = 1-.95*ship.speed/depth;
+    line(i%4 ? '#c8dbffb0' : '#93faffcc',Math.min(2,24/depth),
+      [200+dx*tail,230+dy*tail],[200+dx,230+dy]);
+  }
+}
+
+function upcomingRings(ship) {
+  for (let offset=2;offset>=1;offset--) {
+    const gate = gates[ship.next+offset];
+    if (!gate) continue;
+    const {x,y,scale} = project(ship,gate);
+    ctx.globalAlpha = offset===1 ? .68 : .4;
+    const rim = {standard:'#e2e9ff',shield:'#53ffff',power:'#ffcb54'}[gate.type];
+    circle(x,y,gate.radius*scale,rim,2);
+    ctx.globalAlpha = 1;
+  }
+}
+
+function gridScene(ship) {
   const sky = ctx.createLinearGradient(0,0,0,540);
   sky.addColorStop(0,'#060924');
   sky.addColorStop(.28,'#30196b');
@@ -223,7 +329,7 @@ function signals(ship) {
   if (ship.countdown) label(Math.ceil(ship.countdown),200,175,62);
 }
 
-export function draw(canvas,ship,input,active) {
+export function draw(canvas,ship,input,active,grid) {
   const width = Math.round(canvas.clientWidth*Math.min(2,devicePixelRatio));
   if(canvas.width!==width) {
     canvas.width = width;
@@ -231,7 +337,9 @@ export function draw(canvas,ship,input,active) {
   }
   ctx = canvas.getContext('2d');
   ctx.setTransform(width/400,0,0,width/400,0,0);
-  scenery(ship);
+  if (grid) gridScene(ship);
+  else space(ship);
+  upcomingRings(ship);
   ring(ship);
   combat(ship);
   starship(ship);

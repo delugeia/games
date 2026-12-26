@@ -26,7 +26,8 @@ p { white-space:pre-line; font-weight:500; line-height:1.45; margin:3cqw auto 4c
 section button { border-radius:99px; padding:0 5cqw; min-height:max(40px,12cqw) }
 #start { background:#80fbff; color:#101131; min-width:40% }
 #start:hover { background:white }
-#swap { border:1px solid #818aca; margin-top:2cqw }
+#options:not([hidden]) { display:flex; margin-top:3cqw; gap:1cqw }
+#options button { flex:1; border:1px solid #818aca; padding:0; font-size:3.35cqw; min-height:44px }
 @media (pointer:fine) {
   #pads { pointer-events:none }
   #pads i { font-size:4cqw; font-weight:bold }
