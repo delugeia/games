@@ -29,11 +29,13 @@ export const launchRange = 42;
 
 export function launch(course=firstLight,carry=0) {
   return {
+    finish:course.finish ?? finish,targetTime:course.targetTime ?? targetTime,
+    damageTaken:0,plasma:0,queued:null,flare:0,flareWarning:0,flareIndex:0,
     course, carry, intercepted:0, missiles:[],
     x:0, z:0, bank:0, speed:course.pace, time:0, countdown:3,
     shields:3, protection:0, lost:false, twin:0, shot:0,
     next:0, passed:0, kills:0, notice:'', pulse:0,
-    targets:course.enemies.map(enemy => ({...enemy, origin:enemy.x, height:enemy.y, destroyed:false, shots:0, cooldown:0})),
+    targets:course.enemies.map(enemy => ({...enemy, hp:enemy.armored ? 3 : 1, origin:enemy.x, height:enemy.y, destroyed:false, shots:0, cooldown:0})),
     bolts:[], bursts:[], ringBurst:null
   };
 }
@@ -42,9 +44,12 @@ export function score(ship) {
   const rings = ship.passed*100;
   const combat = ship.kills*150;
   // Ignore floating point noise at exact whole-second boundaries.
-  const pace = ship.z === finish && !ship.lost
-    ? clamp(Math.floor(targetTime-ship.time+1e-8)*10,0,300) : 0;
-  return { rings, combat, pace, total:rings+combat+pace };
+  const pace = ship.z === ship.finish && !ship.lost
+    ? clamp(Math.floor(ship.targetTime-ship.time+1e-8)*10,0,300) : 0;
+  const perfect = ship.course.solar && ship.z===ship.finish && !ship.lost &&
+    !ship.damageTaken && ship.passed===ship.course.gates.length &&
+    ship.kills===ship.targets.length ? 1000 : 0;
+  return {rings,combat,pace,perfect,total:rings+combat+pace+perfect};
 }
 
 // The camera trails the ship by 16 units and looks level from 8.5 units above it.
@@ -54,22 +59,38 @@ export function project(ship, object) {
   return { x:200 + (object.x-ship.x)*scale, y:230 + (8.5-object.y)*scale, scale };
 }
 
-function crossGate(ship,oldX,oldZ) {
+export function gateAt(gate,time) {
+  if (!gate?.drift) return gate;
+  return {...gate,x:gate.x+gate.drift*Math.sin(gate.phase+time*1.12)};
+}
+
+export function clearance(gate) {
+  return gate.radius-1.7;
+}
+
+function crossGate(ship,oldX,oldZ,dt) {
   const gate = ship.course.gates[ship.next];
   if (!gate || ship.z < gate.z) return;
   // Each gate is consumed once. Interpolate at its plane even at full throttle.
-  const crossing = lerp(oldX,ship.x,(gate.z-oldZ)/(ship.z-oldZ));
+  const fraction = (gate.z-oldZ)/(ship.z-oldZ);
+  const crossing = lerp(oldX,ship.x,fraction);
+  // Evaluate the moving center at the same instant as the pilot.
+  const center = gateAt(gate,ship.time-dt*(1-fraction));
   ship.next++;
   ship.pulse = 1;
   ship.notice = 'MISSED';
-  if (Math.abs(crossing-gate.x) > gate.radius-1.7) return;
+  if (Math.abs(crossing-center.x) > clearance(gate)) return;
   ship.passed++;
   // Anchor the debris to the exact crossing, independent of later steering.
-  ship.ringBurst = {...project({x:crossing,z:gate.z},gate),age:0,type:gate.type};
+  ship.ringBurst = {...project({x:crossing,z:gate.z},center),radius:gate.radius*20,age:0,type:gate.type};
   ship.notice = 'RING +100';
   if (gate.type === 'shield') {
     ship.notice = ship.shields < 3 ? 'SHIELD RESTORED +100' : 'SHIELD FULL +100';
     ship.shields = Math.min(3,ship.shields+1);
+  }
+  if (gate.type === 'plasma') {
+    ship.plasma = 8;
+    ship.notice = 'PLASMA CANNON +100';
   }
   if (gate.type === 'power') {
     ship.twin = 8;
@@ -89,31 +110,38 @@ export function visible(ship,target) {
 function shoot(ship,input) {
   if (!input.fire || ship.shot > 0) return;
   ship.shot = .14;
+  const plasma = ship.plasma>0;
   // Twin beams straddle the sight. Their overlapping hit areas cover center.
   ship.tracers = (ship.twin ? [-12,12] : [0]).map(offset => ({
-    x:input.x+offset, y:input.y, offset
+    x:input.x+offset, y:input.y, offset, plasma
   }));
   for (const beam of ship.tracers) {
     // Give an incoming missile priority when it overlaps its launcher.
-    const index = ship.missiles.findIndex(missile => {
+    let stopped = false;
+    for (let index=0;index<ship.missiles.length;index++) {
+      const missile = ship.missiles[index];
       const point = missilePoint(ship,missile);
-      return Math.hypot(beam.x-point.x,beam.y-point.y) <= point.radius;
-    });
-    if (index >= 0) {
-      const [missile] = ship.missiles.splice(index,1);
+      if (Math.hypot(beam.x-point.x,beam.y-point.y)>point.radius+(plasma?10:0)) continue;
+      ship.missiles.splice(index--,1);
       ship.intercepted++;
-      ship.bursts.push({...missilePoint(ship,missile),life:.45,intercept:true});
-      continue;
+      ship.bursts.push({...point,life:.45,intercept:true});
+      if (!plasma) { stopped = true; break; }
     }
+    if (stopped) continue;
     for (const target of ship.targets) {
       if (!visible(ship,target)) continue;
       const point = project(ship,target);
       const distance = Math.hypot(beam.x-point.x,beam.y-point.y);
-      if (distance > hullRadius(point.scale)) continue;
+      if (distance > hullRadius(point.scale)+(plasma?10:0)) continue;
+      target.hp -= plasma ? 3 : 1;
+      if (target.hp>0) {
+        target.hitUntil = ship.time+.1;
+        break;
+      }
       target.destroyed = true;
       ship.kills++;
       ship.bursts.push({...point, life:.6,launcher:target.launcher});
-      break;
+      if (!plasma) break;
     }
   }
 }
@@ -129,6 +157,7 @@ export function missilePoint(ship,missile) {
 
 function damage(ship) {
   if (ship.protection) return;
+  ship.damageTaken++;
   ship.protection = 1;
   if (ship.shields) ship.shields--;
   else ship.lost = true;
@@ -175,14 +204,21 @@ function maneuver(ship,dt) {
 }
 
 function attack(ship,dt) {
+  // Once committed, the opposite-flank missile launches independently.
+  if (ship.queued && ship.time>=ship.queued.at) {
+    ship.missiles.push({from:ship.queued.from,lane:ship.x,age:0});
+    ship.queued = null;
+  }
   for (const target of ship.targets) {
     if (charge(ship,target)<1) continue;
     target.shots++;
     target.cooldown = ship.course.reload;
     const from = project(ship,target);
     const projectile = {from,lane:ship.x,age:0};
-    if (target.launcher) ship.missiles.push(projectile);
-    else ship.bolts.push(projectile);
+    if (target.launcher) {
+      ship.missiles.push(projectile);
+      if (ship.course.solar) ship.queued = {at:ship.time+.9,from:{x:400-from.x,y:190}};
+    } else ship.bolts.push(projectile);
   }
   for (const bolt of ship.bolts) {
     bolt.age += dt;
@@ -198,7 +234,7 @@ function attack(ship,dt) {
 }
 
 export function step(ship,input,dt) {
-  if (ship.lost || ship.z === finish) return;
+  if (ship.lost || ship.z === ship.finish) return;
   if (ship.countdown > 0) {
     ship.countdown = Math.max(0,ship.countdown-dt);
     if (ship.countdown < 1e-8) ship.countdown = 0;
@@ -207,20 +243,29 @@ export function step(ship,input,dt) {
   const oldX = ship.x;
   const oldZ = ship.z;
   ship.speed = clamp(ship.speed + input.throttle*dt*.55, .65, 1.8);
-  dt = Math.min(dt,(finish-ship.z)/(ship.speed*10));
+  dt = Math.min(dt,(ship.finish-ship.z)/(ship.speed*10));
   ship.time += dt;
   ship.bank = lerp(ship.bank,input.steer,dt*22);
   ship.x = clamp(ship.x + ship.bank*dt*5.2,-13,8);
-  ship.z = Math.min(finish,ship.z + ship.speed*dt*10);
-  for (const key of ['pulse','protection','shot','twin']) ship[key] = Math.max(0,ship[key]-dt);
+  ship.z = Math.min(ship.finish,ship.z + ship.speed*dt*10);
+  for (const key of ['pulse','protection','shot','twin','plasma','flare']) ship[key] = Math.max(0,ship[key]-dt);
   for (const burst of ship.bursts) burst.life -= dt;
   ship.bursts = ship.bursts.filter(burst => burst.life>0);
   if (ship.ringBurst) {
     ship.ringBurst.age += dt;
     if (ship.ringBurst.age>=.65) ship.ringBurst = null;
   }
+  const flareAt = ship.course.flares?.[ship.flareIndex];
+  if (flareAt!==undefined) {
+    const remaining = flareAt-ship.z;
+    if (remaining<=0) {
+      ship.flare = 1.5;
+      ship.flareWarning = 0;
+      ship.flareIndex++;
+    } else if (remaining<=40) ship.flareWarning = remaining/(10*ship.speed);
+  }
   maneuver(ship,dt);
-  crossGate(ship,oldX,oldZ);
+  crossGate(ship,oldX,oldZ,dt);
   // A launch on entry still happens when the player is already firing.
   attack(ship,dt);
   if (!ship.lost) shoot(ship,input);

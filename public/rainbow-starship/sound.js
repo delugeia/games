@@ -1,4 +1,4 @@
-import { finish } from './flight.js';
+
 
 let audio;
 let output;
@@ -49,7 +49,9 @@ export function playEvents(before,ship) {
     const pitch = ship.countdown ? 440 : 880;
     tone(pitch,pitch,.2,.34);
   }
-  if (ship.shot>before.shot) tone(ship.twin ? 1250 : 940,215,.095,.105,0,'triangle');
+  if (!before.flareWarning && ship.flareWarning) chime([660,440,660]);
+  if (ship.shot>before.shot && ship.plasma) tone(350,1100,.16,.27,0,'triangle');
+  else if (ship.shot>before.shot) tone(ship.twin ? 1250 : 940,215,.095,.105,0,'triangle');
   if (ship.kills>before.kills) tone(350,42,.32,.68,0,'triangle');
   if (ship.intercepted>before.intercepted) chime([784,1047]);
   if (ship.missiles.length>before.missiles.length) {
@@ -60,8 +62,8 @@ export function playEvents(before,ship) {
   if (ship.shields<before.shields) tone(185,40,.5,.52,0,'sawtooth');
   if (ship.passed>before.passed) {
     const type = ship.course.gates[before.next].type;
-    chime({standard:[659,988],shield:[523,659,784],power:[740,988,1480]}[type]);
+    chime({standard:[659,988],shield:[523,659,784],power:[740,988,1480],plasma:[415,830,1245,1660]}[type]);
   }
   if (ship.lost) chime([330,247,196,110]);
-  else if (ship.z===finish) chime([523,659,784,1047,1319]);
+  else if (ship.z===ship.finish) chime([523,659,784,1047,1319]);
 }

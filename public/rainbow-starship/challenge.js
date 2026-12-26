@@ -34,7 +34,7 @@ export function initialCode() {
 }
 
 export function best(code,total=0) {
-  const old = Number(read('best.'+code)) || 0;
-  if (total>old) save('best.'+code,total);
+  const old = Number(read('best.three.'+code)) || 0;
+  if (total>old) save('best.three.'+code,total);
   return Math.max(old,total);
 }

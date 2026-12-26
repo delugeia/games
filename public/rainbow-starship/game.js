@@ -1,4 +1,5 @@
-import { launch, step, clamp, finish, lerp, firstLight, score, targetTime } from './flight.js';
+import { launch, step, clamp, lerp, firstLight, score } from './flight.js';
+import { solarFlare } from './solar.js';
 import { aurora } from './aurora.js';
 import { initialCode, normalize, newCode, selectCode, best } from './challenge.js';
 import { draw } from './view.js';
@@ -78,10 +79,11 @@ function layout() {
 function report() {
   const points = score(ship);
   return [
-    'Time  ' + ship.time.toFixed(2) + ' s  /  ' + targetTime + ' s target',
+    'Time  ' + ship.time.toFixed(2) + ' s  /  ' + ship.targetTime + ' s target',
     'Rings  ' + ship.passed + '/' + ship.course.gates.length + '    +' + points.rings,
     'Enemies  ' + ship.kills + '/' + ship.course.enemies.length + '    +' + points.combat,
     'Pace    +' + points.pace,
+    ...(ship.course.solar ? ['Hits taken  '+ship.damageTaken,'Perfect Level    +'+points.perfect] : []),
     ship.course===firstLight ? 'Total    '+points.total :
       'Intercepted  '+ship.intercepted+'\nCourse  '+points.total+'    Run  '+(ship.carry+points.total)
   ].join('\n');
@@ -95,13 +97,13 @@ function menu(next) {
   options.hidden = next !== 'settings';
   if (!options.hidden) updateOptions();
   if (playing()) return;
-  const done = ship.lost || ship.z === finish;
+  const done = ship.lost || ship.z === ship.finish;
   const first = ship.course===firstLight;
   const results = next==='done';
-  const complete = !first && !ship.lost && ship.z===finish;
+  const complete = ship.course.solar && !ship.lost && ship.z===ship.finish;
   const ready = next==='ready' && first;
   const record = best(code,complete ? ship.carry+score(ship).total : 0);
-  find('small').textContent = (first ? '01' : '02')+' / '+ship.course.name.toUpperCase();
+  find('small').textContent = (first ? '01' : ship.course.solar ? '03' : '02')+' / '+ship.course.name.toUpperCase();
   find('#challenge').hidden = !ready;
   if (ready && entry.value!==code) entry.value = code;
   find('#best').textContent = 'Best run '+(record || '–');
@@ -112,15 +114,18 @@ function menu(next) {
   if (!ready) note.textContent = results ? code+(complete ? ' · Best '+record : '') : '';
   panel.classList.toggle('report',done && next === 'done');
   const resume = ship.countdown < 3 && !done;
-  find('h1').textContent = {ready:first ? 'Rainbow Starship' : 'Aurora Drift', paused:'Paused', settings:'Controls', done:ship.lost ? 'Ship lost' : complete ? 'Run complete' : 'Course clear'}[next];
+  find('h1').textContent = {ready:first ? 'Rainbow Starship' : ship.course.name, paused:'Paused', settings:'Controls', done:ship.lost ? 'Ship lost' : complete ? 'Run complete' : 'Course clear'}[next];
   const controls = fine.matches && next !== 'settings'
     ? 'A / D steer · W / S change speed\nAim with the mouse. Hold to fire.'
     : (swapped ? 'Left' : 'Right') + ' thumb steers. Slide ↑ faster, ↓ slower.\nDrag the other thumb to aim and fire.';
   find('p').textContent = next === 'done' ? report()
+    : ship.course.solar ? 'Bank through drifting rings. Armor takes 3 hits.\nShoot both missiles. Watch for flares.\nPurple grants 8s of piercing plasma.\n\nPerfect Level +1,000 · All rings and kills, no hits.'
     : !first ? 'Purple ships fire on arrival.\nShoot the orange missiles before impact.\nSteering alone won’t shake them.\n\n'+controls
     : 'Aim on all sides. Dodge red bolts.\nCyan restores a shield. Gold grants twin fire.\n\n' + controls;
   start.textContent = resume ? 'Resume' : !done ? 'Launch'
-    : !first ? 'Replay Aurora Drift' : ship.lost ? 'Retry run' : 'Next · Aurora Drift';
+    : ship.lost || complete ? (first ? 'Retry run' : 'Replay '+ship.course.name)
+    : first ? 'Next · Aurora Drift' : 'Next · Solar Flare';
+  find('#again').hidden = !results || first || ship.lost || complete;
 }
 
 function resetRun(nextCode) {
@@ -153,9 +158,13 @@ entry.oninput = () => {
 };
 fresh.onclick = () => resetRun(newCode(code));
 retry.onclick = () => resetRun(code);
+find('#again').onclick = () => {
+  previous = ship = launch(ship.course,ship.carry);
+  menu('ready');
+};
 copy.onclick = async () => {
   if (!applyEntry()) return;
-  const complete = ship.course!==firstLight && !ship.lost && ship.z===finish;
+  const complete = ship.course.solar && !ship.lost && ship.z===ship.finish;
   const result = mode==='done' ? ' · '+(complete ? 'Score ' : 'Partial ')+(ship.carry+score(ship).total) : '';
   const message = 'Rainbow Starship '+code+result+' '+location.href;
   try {
@@ -171,16 +180,20 @@ copy.onclick = async () => {
 start.onclick = () => {
   if (!applyEntry()) return;
   enableSound(audible);
-  if (ship.course===firstLight && ship.z===finish && !ship.lost) {
-    previous = ship = launch(aurora(code),score(ship).total);
+  if (!ship.course.solar && ship.z===ship.finish && !ship.lost) {
+    const next = ship.course===firstLight ? aurora(code) : solarFlare(code);
+    previous = ship = launch(next,ship.carry+score(ship).total);
     menu('ready');
     return;
   }
-  if (ship.lost || ship.z===finish) previous = ship = launch(ship.course,ship.carry);
+  if (ship.lost || ship.z===ship.finish) previous = ship = launch(ship.course,ship.carry);
   menu('flight');
 };
 pause.onclick = () => menu('paused');
-find('#settings').onclick = () => menu('settings');
+find('#settings').onclick = () => {
+  // Keep an edited challenge when a pilot swaps thumbs before launch.
+  if (applyEntry()) menu('settings');
+};
 swap.onclick = () => {
   swapped = !swapped;
   try { localStorage.setItem(preference, String(swapped)); } catch {}
@@ -285,7 +298,7 @@ function frame(now) {
     step(ship,{...input, steer:steer || input.steer, throttle:throttle || input.throttle},dt);
     playEvents(previous,ship);
     pending -= dt;
-    if (ship.lost || ship.z >= finish) menu('done');
+    if (ship.lost || ship.z >= ship.finish) menu('done');
   }
   if (!playing()) pending = 0;
   const view = {...ship};

@@ -1,8 +1,9 @@
-import { hullRadius, missilePoint, flightTime, charge, finish, project, visible, score, lerp } from './flight.js';
+import { hullRadius, missilePoint, flightTime, charge, gateAt, clearance, project, visible, score, lerp } from './flight.js';
 
 const colors = ['#ff527b','#ff984c','#ffe969','#4dffc0','#54cffb','#b481ff'];
 const tau = Math.PI*2;
 let ctx;
+let solarLabels;
 
 function line(color,width,...points) {
   ctx.beginPath();
@@ -33,6 +34,11 @@ function label(text,x,y,size,color='white',align='center') {
   ctx.fillStyle = color;
   ctx.textAlign = align;
   ctx.font = 'bold '+size+'px monospace';
+  if (solarLabels && ctx.shadowBlur===0) {
+    ctx.strokeStyle = '#09051aab';
+    ctx.lineWidth = 3;
+    ctx.strokeText(text,x,y);
+  }
   ctx.fillText(text,x,y);
 }
 // Paint distant details once. Only the near stars need perspective every frame.
@@ -112,12 +118,111 @@ function makeSky() {
 }
 
 let sky;
+// Cache the granular photosphere. Two rotating layers give the surface
+// motion without generating noise on every frame.
+let surface;
+function photosphere() {
+  const disc = document.createElement('canvas');
+  disc.width = disc.height = 400;
+  const brush = disc.getContext('2d');
+  brush.translate(200,200);
+  brush.beginPath();
+  brush.arc(0,0,199,0,tau);
+  brush.clip();
+  brush.fillStyle = '#f55310';
+  brush.fillRect(-200,-200,400,400);
+  for(let i=1;i<=3600;i++) {
+    const angle = i*2.39996;
+    const r = Math.sqrt(i/3600)*199;
+    const x = r*Math.cos(angle);
+    const y = r*Math.sin(angle);
+    const heat = Math.sin(x/21+Math.cos(y/12))+Math.cos(y/19+Math.sin(x/15));
+    brush.fillStyle = heat>.35 ? '#ffda467d' : heat<-.5 ? '#a11c095a' : '#ff922480';
+    brush.beginPath();
+    brush.ellipse(x,y,3+i%10,1+i%4,angle+heat,0,tau);
+    brush.fill();
+  }
+  return disc;
+}
+
+function solarSky(ship) {
+  const time = ship.time;
+  const r = 52+94*ship.z/ship.finish;
+  const x = 200-ship.x*.8;
+  const y = 196;
+  const corona = ctx.createRadialGradient(x,y,r*.7,x,y,r+155);
+  corona.addColorStop(0,'#ffbe38');
+  corona.addColorStop(.27,'#d54311');
+  corona.addColorStop(.65,'#521332');
+  corona.addColorStop(1,'#0c061e');
+  ctx.fillStyle = corona;
+  ctx.fillRect(0,0,400,680);
+  ctx.save();
+  ctx.translate(x,y);
+  for(let i=0;i<12;i++) {
+    ctx.rotate(tau/12+.17*Math.sin(i*7));
+    const height = 6+(12+10*Math.sin(i*5+time*1.3))*(i%3 ? .7 : 1.75);
+    ctx.beginPath();
+    ctx.moveTo(r-3,-14);
+    ctx.bezierCurveTo(r+height,-20-height,r+height*1.6,8+height,r-2,11);
+    ctx.strokeStyle = '#ff722ea8';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.strokeStyle = '#ffdb6f';
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+  }
+  surface ??= photosphere();
+  ctx.rotate(time*.05);
+  ctx.drawImage(surface,-r,-r,r*2,r*2);
+  ctx.rotate(-time*.11);
+  ctx.globalAlpha = .45;
+  ctx.drawImage(surface,-r,-r,r*2,r*2);
+  ctx.restore();
+  circle(x,y,r,'#ffdc65',2);
+  for(let i=0;i<7;i++) {
+    const cx = 200+185*Math.cos(i*2+time*.22);
+    const cy = 100+i*56+30*Math.sin(time*.38+i);
+    const glow = ctx.createRadialGradient(cx,cy,0,cx,cy,82);
+    glow.addColorStop(0,'#ff602b61');
+    glow.addColorStop(1,'#ff672000');
+    circle(cx,cy,82,glow);
+  }
+  for(let i=0;i<30;i++) {
+    const t = ((ship.z+i*53)%168)/168;
+    const a = i*2.4+time*.024;
+    const dx = 200+Math.cos(a)*(55+300*t)-ship.x;
+    const dy = 220+Math.sin(a)*(55+300*t);
+    const size = 1+5*t;
+    polygon('#572136',[dx-size,dy],[dx,dy-size],[dx+size*1.5,dy],[dx+size,dy+size]);
+    line('#ef8245',1,[dx-size,dy],[dx,dy-size],[dx+size*1.5,dy]);
+  }
+  ctx.fillStyle = '#14052841';
+  ctx.fillRect(0,0,400,680);
+}
+
+function glare(ship) {
+  if (!ship.flare) return;
+  ctx.save();
+  ctx.globalAlpha = Math.sin(ship.flare*Math.PI/1.5)*.68;
+  const flash = ctx.createRadialGradient(200,210,25,200,210,290);
+  flash.addColorStop(0,'#fff2ae');
+  flash.addColorStop(.6,'#ff9c3c');
+  flash.addColorStop(1,'#ffa22e00');
+  ctx.fillStyle = flash;
+  ctx.fillRect(0,0,400,500);
+  ctx.restore();
+}
+
 function space(ship) {
-  sky ??= makeSky();
-  ctx.drawImage(sky,-25-ship.x*.6,0,450,680);
+  if (ship.course.solar) solarSky(ship);
+  else {
+    sky ??= makeSky();
+    ctx.drawImage(sky,-25-ship.x*.6,0,450,680);
+  }
   // Cycle stars from the vanishing point to the edges as distance advances.
   for (let i=1;i<=155;i++) {
-    const depth = 1+(i*31.35+640-ship.z)%64;
+    const depth = 1+(i*31.35+1280-ship.z)%64;
     const angle = i*2.4;
     const radius = 6+i%19;
     const dx = (radius*Math.cos(angle)-ship.x*.6)*320/depth;
@@ -131,11 +236,11 @@ function space(ship) {
 
 function upcomingRings(ship) {
   for (let offset=2;offset>=1;offset--) {
-    const gate = ship.course.gates[ship.next+offset];
+    const gate = gateAt(ship.course.gates[ship.next+offset],ship.time);
     if (!gate) continue;
     const {x,y,scale} = project(ship,gate);
     ctx.globalAlpha = offset===1 ? .68 : .4;
-    const rim = {standard:'#e2e9ff',shield:'#53ffff',power:'#ffcb54'}[gate.type];
+    const rim = {standard:'#e2e9ff',shield:'#53ffff',power:'#ffcb54',plasma:'#cb77ff'}[gate.type];
     circle(x,y,gate.radius*scale,rim,2);
     ctx.globalAlpha = 1;
   }
@@ -197,7 +302,10 @@ function pickup(ship,gate,x,y,radius) {
   ctx.translate(x,y);
   // Spin like a coin, retaining enough width to recognize the emblem edge-on.
   ctx.scale(.32+.68*Math.abs(Math.cos(ship.time*3.5)),1);
-  if (shield) {
+  if (gate.type==='plasma') {
+    polygon('#fff',[0,-13],[10,0],[0,13],[-10,0]);
+    circle(0,0,5,'#9814ff');
+  } else if (shield) {
     polygon(tint,[-10,-9],[10,-9],[8,4],[0,12],[-8,4]);
     line('#153769',3,[-5,0],[5,0]);
     line('#153769',3,[0,-5],[0,5]);
@@ -231,13 +339,13 @@ function scatterRing(burst) {
     if (burn<1) {
       const span = (1-burn)*tau/48;
       const flicker = Math.sin(t*93+i*12);
-      const r = 90+flicker*3*burn;
+      const r = burst.radius+flicker*3*burn;
       circle(0,0,r,'#ffffff',3+flicker,-span,span);
       line('#c4ffff',1.5,[r,-span*r],[r+6*burn,0],[r,span*r]);
       circle(r+9*burn,span*r,2*(1-burn),'white');
     }
     ctx.globalAlpha = 1-t*t;
-    ctx.translate(95+(120+variation*105)*t,(variation-.5)*60*t);
+    ctx.translate(burst.radius+5+(120+variation*105)*t,(variation-.5)*60*t);
     ctx.rotate(t*(i%2 ? 8 : -8));
     ctx.scale(1-t*.65,1-t*.45);
     ctx.fillStyle = colors[i%6];
@@ -274,13 +382,16 @@ function splash(burst) {
 }
 
 function ring(ship) {
-  const gate = ship.course.gates[ship.next];
+  const gate = gateAt(ship.course.gates[ship.next],ship.time);
   if (!gate) return;
   const {x,y,scale} = project(ship,gate);
   const radius = gate.radius*scale;
   ctx.shadowColor = '#59ffff';
   ctx.shadowBlur = 13;
-  if (gate.type==='shield') {
+  if (gate.type==='plasma') {
+    circle(x,y,radius,'#bd49ff',7);
+    circle(x,y,radius,'#f3caff',2);
+  } else if (gate.type==='shield') {
     for(let i=0;i<12;i++) circle(x,y,radius,'#55ffff',6,i*tau/12,(i+.82)*tau/12);
   } else if (gate.type==='power') {
     circle(x,y,radius,'#ffb634',4);
@@ -290,9 +401,14 @@ function ring(ship) {
   if (gate.type!=="standard") pickup(ship,gate,x,y,radius);
   if(gate.type==="standard") for(let i=0;i<24;i++) circle(x,y,radius+5,colors[i%6],4,i*tau/24,(i+.72)*tau/24);
   // The triangle stays on the ship's line. It turns green inside the opening.
-  const safe = Math.abs(ship.x-gate.x)<=gate.radius-1.7;
+  const safe = Math.abs(ship.x-gate.x)<=clearance(gate);
   const bottom = y+radius+12;
   line('#ffffff99',2,[x-radius,bottom],[x+radius,bottom]);
+  if (ship.course.solar) {
+    const tolerance = clearance(gate)*scale;
+    line('#72ffcd',4,[x-tolerance,bottom],[x+tolerance,bottom]);
+    if (gate.drift) label(Math.cos(gate.phase+ship.time*1.12)>0?'→':'←',x,y-radius-11,23);
+  }
   polygon(safe?'#55ffb4':'white',[200,bottom],[192,bottom+11],[208,bottom+11]);
   if(x+radius<0 || x-radius>400) label(x<0?'◀':'▶',x<0?16:384,y,24);
 }
@@ -308,6 +424,10 @@ function enemy(ship,drone) {
   ctx.translate(x,y);
   const size = hullRadius(scale)/15;
   ctx.scale(size,size);
+  if (drone.armored) {
+    polygon(drone.hitUntil>ship.time?'white':'#bfe5ff',[-22,-10],[0,-18],[22,-10],[17,9],[0,18],[-17,9]);
+    for (let i=0;i<3;i++) line(i<drone.hp?'#78ffff':'#452659',4,[i*9-12,20],[i*9-5,20]);
+  }
   if (drone.launcher) {
     // Twin vertical launch pods and a gold nose distinguish the missile carrier.
     ctx.shadowColor = '#bd4bff';
@@ -367,8 +487,10 @@ function starship(ship) {
 
 function sight(ship,input) {
   if(ship.shot>.065) for (const beam of ship.tracers) {
+    if (beam.plasma) line('#c149ff',9,[200,376],[beam.x,beam.y]);
     line(beam.offset ? '#ffbf46':'#fff59a',2,[200+beam.offset,376],[beam.x,beam.y]);
   }
+  if(ship.plasma>0) label('PLASMA '+Math.ceil(ship.plasma)+'s',Math.min(342,Math.max(58,input.x)),input.y+35,16,'#edbfff');
   if(ship.twin>0) label('TWIN '+Math.ceil(ship.twin)+'s',Math.min(357,Math.max(43,input.x)),input.y+35,15,'#ffe489');
   const {x,y} = input;
   ctx.shadowColor = '#1a0321';
@@ -405,7 +527,13 @@ function combat(ship) {
     else splash(burst);
     label(burst.intercept ? 'INTERCEPT' : '+150',burst.x,burst.y-26,15);
   }
-  for (const target of ship.targets) if (visible(ship,target)) enemy(ship,target);
+  for (const target of ship.targets) {
+    if (!visible(ship,target)) continue;
+    const distant = target.z-ship.z>52 && !target.launcher;
+    if (distant && ship.flare) ctx.globalAlpha = .16;
+    enemy(ship,target);
+    ctx.globalAlpha = 1;
+  }
   for (const bolt of ship.bolts) {
     const t = bolt.age/ship.course.boltTime;
     const impact = project(ship,{x:bolt.lane,y:0,z:ship.z});
@@ -434,9 +562,12 @@ function signals(ship) {
     : locking ? 'GUIDED MISSILE LOCK' : charging && !ship.bolts.length ? 'ENEMY LOCKING' :
     ship.protection ? 'SHIELD HIT' : ship.next===ship.course.gates.length ? 'FINISH AHEAD' : '';
   if (!ship.shields) label('NO SHIELD',55,87,15,'#ff8e9a');
+  if (ship.queued || ship.missiles.length>1) label('PAIR',352,82,15,'#ffd994');
   if (warning) label(warning,200,102,19,'#ffb58f');
   if (ship.bolts.length) label('DODGE!',200,75,17,'#ffad94');
-  if (ship.pulse) {
+  if (ship.flareWarning || ship.flare) {
+    label(ship.flare ? 'SOLAR FLARE' : 'FLARE IN '+ship.flareWarning.toFixed(1)+'s',200,132,17,'#fff7a3');
+  } else if (ship.pulse) {
     ctx.globalAlpha = Math.min(1,ship.pulse*3);
     label(ship.notice,200,132,17,ship.notice==='MISSED'?'#ccc4de':'#76ffdf');
     ctx.globalAlpha = 1;
@@ -445,6 +576,7 @@ function signals(ship) {
 }
 
 export function draw(canvas,ship,input,active,grid) {
+  solarLabels = ship.course.solar;
   const width = Math.round(canvas.clientWidth*Math.min(2,devicePixelRatio));
   if(canvas.width!==width) {
     canvas.width = width;
@@ -454,6 +586,15 @@ export function draw(canvas,ship,input,active,grid) {
   ctx.setTransform(width/400,0,0,width/400,0,0);
   if (grid) gridScene(ship);
   else space(ship);
+  if (ship.course.solar) {
+    glare(ship);
+    const shade = ctx.createLinearGradient(0,0,0,180);
+    shade.addColorStop(0,'#090321f5');
+    shade.addColorStop(.68,'#0903219c');
+    shade.addColorStop(1,'#09032100');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0,0,400,180);
+  }
   scatterRing(ship.ringBurst);
   upcomingRings(ship);
   ring(ship);
@@ -468,7 +609,7 @@ export function draw(canvas,ship,input,active,grid) {
   label(String(ship.carry+score(ship).total).padStart(4,'0'),16,43,22,'white','left');
   label(ship.course.name.toUpperCase(),200,25,16);
   line('#56457c',5,[122,40],[278,40]);
-  line('#62ffdc',5,[122,40],[122+156*ship.z/finish,40]);
+  line('#62ffdc',5,[122,40],[122+156*ship.z/ship.finish,40]);
   label('SPEED',384,19,13,'#c9bcff','right');
   label(ship.speed.toFixed(2)+'×',384,43,22,'#72faff','right');
   if(active) signals(ship);

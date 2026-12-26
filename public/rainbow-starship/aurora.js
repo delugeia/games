@@ -1,7 +1,7 @@
 // Separate deterministic streams keep route changes independent of enemy draws.
-function sequence(code,event) {
+export function sequence(code,event,level=2) {
   let state = 17;
-  for (const char of code+'-2-'+event) state = (state*31+char.charCodeAt(0))>>>0;
+  for (const char of code+'-'+level+'-'+event) state = (state*31+char.charCodeAt(0))>>>0;
   return () => {
     state = (Math.imul(1664525,state)+1013904223)>>>0;
     return state/4294967296;
