@@ -1,0 +1,87 @@
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+:root { color-scheme:dark; font:bold clamp(12px,1.3vw,18px) Consolas,monospace; background:#060c21; color:#eaf6ff }
+body { margin:0; min-height:100dvh; display:flex; flex-direction:column; overscroll-behavior:none; user-select:none; background:radial-gradient(ellipse at center,#20285a,transparent 80%); padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
+header, #hud, #status, footer { display:flex; align-items:center; justify-content:space-between }
+header { padding:env(safe-area-inset-top) 1vw 0; gap:6px; min-height:52px }
+a,button { color:inherit; text-decoration:none; font:inherit; cursor:pointer; touch-action:manipulation; min-width:48px; min-height:48px; -webkit-tap-highlight-color:transparent }
+a,header button { display:grid; place-items:center; background:none; border:none; padding:0 10px }
+header button { font-size:24px }
+svg { width:24px }
+#best { margin-left:auto; color:#ffd66a; letter-spacing:.08em }
+#audio[aria-pressed=false] { opacity:.55; background:linear-gradient(45deg,transparent 48%,#ff6476 49% 51%,transparent 52%) center/26px 26px no-repeat }
+main { margin:auto; width:min(100%, calc((100dvh - 140px)*2),1600px); position:relative }
+#screen { position:relative; isolation:isolate; container-type:inline-size }
+canvas { display:block; width:100%; image-rendering:pixelated }
+#scene { box-shadow:0 0 0 1px #47528d,0 15px 45px #01051966 }
+h1 { position:absolute; top:8%; left:12%; width:76%; margin:0 }
+.actions { position:absolute; top:63%; left:50%; transform:translateX(-50%); display:grid; gap:clamp(8px,1.3cqw,22px); width:max-content; min-width:22% }
+main button { background:#111839; border:2px solid #9ea9e5; box-shadow:0 4px 0 #050923; padding:.55em 1.25em; font-size:clamp(14px,1.55cqw,24px); text-transform:uppercase; letter-spacing:.06em }
+.primary { color:#081b32; background:#50ffdb; border-color:#caffee; box-shadow:0 4px #008581,0 7px #080f30 }
+button:hover,a:hover { color:#ffd765 }
+.primary:hover { color:#041435; background:#ffdf75 }
+button:active { transform:translateY(2px) }
+:focus-visible { outline:3px solid #ffdc5c; outline-offset:3px }
+footer { min-height:50px; justify-content:center; font-weight:normal; color:#adb9de; text-align:center; padding:8px }
+#hud,#status { padding:4px 1%; gap:5px; min-height:36px }
+#hud>div { width:29%; white-space:nowrap }
+#hud>div:last-child { text-align:right }
+small { display:block; color:#ffda74 }
+#radar { width:41%; max-width:460px; background:#060d27; border:1px solid #596895; height:32px }
+#hint { color:#ffd765; text-align:center }
+#charges { color:#50ffdb }
+#overlay { position:absolute; inset:0; display:grid; place-items:center; background:#03081ca8; z-index:4 }
+.panel { padding:clamp(14px,3vw,36px); background:#0e1537; border:2px solid #7795d9; box-shadow:0 6px #030617; text-align:center; width:min(94%,550px); max-height:100%; overflow:auto; line-height:1.45 }
+h2 { margin:0; color:#56ffe0; text-transform:uppercase; letter-spacing:.06em }
+p { white-space:pre-line }
+#guide { text-align:left; font-weight:normal }
+label { display:flex; align-items:center; gap:12px; min-height:48px }
+input { width:20px; height:20px; accent-color:#50ffdb }
+.panel button { margin:8px 3px }
+#controls { display:none; position:relative; height:150px; touch-action:none }
+#pad { position:absolute; inset:0 50% 0 0 }
+#stick,#stick i,#controls button { position:absolute; border-radius:50%; background:#0d193da6; border:2px solid #abdbf8ab; color:white; touch-action:none; box-shadow:none }
+#stick { width:96px; height:96px; top:50%; left:36%; transform:translate(-50%,-50%); pointer-events:none }
+#stick i { inset:25%; background:#50ffdb88 }
+#controls button { padding:0; font-size:12px }
+#fire { right:5%; bottom:12%; width:78px; height:78px; border-color:#ff887e; background:#922747aa }
+#pulse { right:calc(5% + 82px); bottom:50%; width:58px; height:58px; border-color:#50ffdb }
+#controls .pressed { background:#fff; color:#041435 }
+@media (any-pointer:coarse), (max-width:740px) {
+  #controls:not([hidden]) { display:block }
+  footer { display:none }
+  body.playing { touch-action:none }
+}
+@media(max-width:740px) {
+  main { width:100% }
+  .actions { top:64% }
+  #overlay { position:fixed; padding:8px }
+  #status { font-size:11px }
+}
+@media(orientation:portrait) and (max-width:900px) {
+  .actions { position:static; transform:none; margin:24px auto; min-width:60%; gap:16px }
+  h1 { width:96%; left:2%; top:5% }
+  #controls { height:min(28dvh,200px) }
+  #status span { max-width:34% }
+  #overlay { position:fixed }
+}
+@media(orientation:portrait) and (max-width:649px) {
+  /* The narrower flight camera has a 5:4 aspect ratio. Leave both thumbs room. */
+  .playing main { width:min(100%,calc((100dvh - 142px - min(28dvh,200px) - env(safe-area-inset-bottom) - env(safe-area-inset-top))*1.25)) }
+}
+@media (any-pointer:coarse) and (min-height:521px) and (orientation:landscape), (max-width:740px) and (min-height:521px) and (orientation:landscape) {
+  .playing main { width:min(100%,calc((100dvh - 288px - env(safe-area-inset-bottom) - env(safe-area-inset-top))*2)) }
+}
+@media(max-height:520px) and (orientation:landscape) {
+  header { min-height:48px }
+  main { width:min(100%,calc((100dvh - 60px)*2)) }
+  .playing main { width:min(100%,calc((100dvh - 128px - env(safe-area-inset-bottom) - env(safe-area-inset-top))*2)) }
+  #controls { position:fixed; inset:auto 0 0; height:140px; pointer-events:none }
+  #controls>* { pointer-events:auto }
+  #stick { left:18% }
+  #fire { right:2%; bottom:8% }
+  #pulse { right:3%; bottom:65%; width:48px; height:48px }
+  .actions { display:flex; top:68%; gap:14px }
+  #overlay { position:fixed }
+  footer { display:none }
+}

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Storm Relay</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a href="/">← Games</a>
+  <div id="best">BEST 000000</div>
+  <button id="audio" aria-label="Sound" aria-pressed="true">
+    <svg viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3Z" fill="currentColor"/><path d="M15 8Q19 12 15 16M18 5Q25 12 18 19" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+  </button>
+  <button id="pause" aria-label="Pause" hidden>Ⅱ</button>
+  <button id="settings" aria-label="Settings">⚙</button>
+</header>
+<main>
+  <div id="hud" hidden>
+    <div><b id="score"></b><small id="lives"></small></div>
+    <canvas id="radar" width="340" height="36" aria-label="Radar"></canvas>
+    <div><b id="crew"></b><small id="cargo"></small></div>
+  </div>
+  <div id="screen">
+    <canvas id="scene" width="640" height="320" aria-label="Storm Relay flight area"></canvas>
+    <section id="title">
+      <h1><canvas id="logo" width="488" height="88">Storm Relay</canvas></h1>
+      <div class="actions">
+        <button id="start" class="primary">▶ Start flight</button>
+        <button id="help">How to play</button>
+      </div>
+    </section>
+    <section id="overlay" hidden>
+      <div class="panel">
+        <h2 id="heading"></h2>
+        <p id="details"></p>
+        <div id="guide" hidden>
+          <p>Catch gold capsules and fly through a teal ring. Rescue at least 4 of 6 in each of 5 sectors. Shoot claws to free stolen crew. Red rings are offline.</p>
+          <p>Steer with arrows or WASD. Hold Space to fire. Shift stuns nearby drones and clears shots. P or Esc pauses.</p>
+          <p>On touchscreens, drag the left stick and hold Fire. Tap Pulse twice per sector, once per charge.</p>
+        </div>
+        <div id="options" hidden>
+          <label><input type="checkbox" id="auto"> Continuous fire</label>
+          <label><input type="checkbox" id="reduce"> Reduced motion</label>
+        </div>
+        <button id="resume" class="primary"></button>
+        <button id="quit" hidden>End flight</button>
+      </div>
+    </section>
+  </div>
+  <div id="status" hidden><span id="sector"></span><span id="hint"></span><span id="charges"></span></div>
+  <div id="controls" hidden>
+    <div id="pad"><div id="stick"><i></i></div></div>
+    <button id="pulse">Pulse</button>
+    <button id="fire">Fire</button>
+  </div>
+</main>
+<footer>Arrows / WASD · Fly　 Space · Fire　 Shift · Pulse　 P · Pause</footer>
+<script type="module" src="game.js"></script>
+</body>
+</html>
