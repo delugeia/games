@@ -12,7 +12,12 @@ export const enemies = [
   [208,6,13,64], [256,-4,18,64], [297,0,11], [354,6,16,64],
   [405,-3,15,64], [442,-6,12], [478,5,16,64],
   [542,-7,15,64], [565,7,14,64], [586,0,19,64]
-].map(([z,x,y,warning]) => ({z,x,y,warning}));
+].map(([z,x,y,warning],i) => ({
+  z,x,y,warning,
+  entry:['left','below','above','right','below','left','above','below',
+    'right','above','left','right','below','above'][i],
+  immediate:[164,354,542].includes(z)
+}));
 
 export const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 export const lerp = (a,b,t) => a + (b-a)*t;
@@ -28,7 +33,7 @@ export function launch(course=firstLight,carry=0) {
     x:0, z:0, bank:0, speed:course.pace, time:0, countdown:3,
     shields:3, protection:0, lost:false, twin:0, shot:0,
     next:0, passed:0, kills:0, notice:'', pulse:0,
-    targets:course.enemies.map(enemy => ({...enemy, origin:enemy.x, destroyed:false, shots:0, cooldown:0})),
+    targets:course.enemies.map(enemy => ({...enemy, origin:enemy.x, height:enemy.y, destroyed:false, shots:0, cooldown:0})),
     bolts:[], bursts:[], ringBurst:null
   };
 }
@@ -72,6 +77,11 @@ function crossGate(ship,oldX,oldZ) {
   }
 }
 
+// The renderer and the hit test use the same apparent hull size.
+export function hullRadius(scale) {
+  return clamp(scale*2.6,15,24.75);
+}
+
 export function visible(ship,target) {
   return !target.destroyed && target.z >= ship.z && target.z-ship.z <= (target.launcher ? 80 : 72);
 }
@@ -98,8 +108,8 @@ function shoot(ship,input) {
     for (const target of ship.targets) {
       if (!visible(ship,target)) continue;
       const point = project(ship,target);
-      const distance = Math.hypot(beam.x-point.x,beam.y-point.y)/point.scale;
-      if (distance > Math.max(15/point.scale,2.6)) continue;
+      const distance = Math.hypot(beam.x-point.x,beam.y-point.y);
+      if (distance > hullRadius(point.scale)) continue;
       target.destroyed = true;
       ship.kills++;
       ship.bursts.push({...point, life:.6,launcher:target.launcher});
@@ -108,18 +118,13 @@ function shoot(ship,input) {
   }
 }
 
-// A fixed flight time keeps the defense window independent of throttle.
-// The guidance curve follows the live ship and converges on its cockpit.
+// Keep the missile on its launch flank until it passes below neutral aim.
 export function missilePoint(ship,missile) {
-  const t = missile.age/flightTime;
-  // Approach from the launch side so holding fire at center is not a blanket defense.
-  const arc = Math.sign(missile.from.x)*5*Math.sin(Math.PI*t);
-  const point = project(ship,{
-    x:lerp(missile.from.x,ship.x,t)+arc,
-    y:missile.from.y*(1-t*t),
-    z:ship.z+launchRange*(1-t)
-  });
-  return {...point,radius:23+9*t};
+  const t = clamp(missile.age/flightTime,0,1);
+  const side = Math.sign(missile.from.x-200);
+  const follow = clamp((missile.lane-ship.x)*3,-28,28);
+  const x = lerp(missile.from.x,200,t)+Math.sin(Math.PI*t)*(side*35+follow);
+  return {x:clamp(x,35,365),y:lerp(missile.from.y,392,t),radius:23+9*t};
 }
 
 function damage(ship) {
@@ -137,6 +142,7 @@ export function charge(ship,target) {
     if (target.launcher || target.shots>=2) return 0;
     return 1-target.cooldown/ship.course.reload;
   }
+  if (target.immediate) return 1;
   const range = target.launcher ? launchRange : boltRange;
   return clamp((target.warning-(target.z-ship.z))/(target.warning-range),0,1);
 }
@@ -145,10 +151,26 @@ function maneuver(ship,dt) {
   for (const target of ship.targets) {
     if (!visible(ship,target)) continue;
     target.cooldown = Math.max(0,target.cooldown-dt);
-    // Store one position for the rendered hull and the weapon hit test.
-    const rate = target.launcher ? 1.65 : ship.course.sweep;
-    const reach = target.launcher ? 2.2 : 3;
-    target.x = target.origin+reach*Math.sin(ship.time*rate+target.z);
+    // Author approaches inside the touch aim area, then unproject at the
+    // current depth. The sight, weapons and renderer share the same position.
+    const distance = target.z-ship.z;
+    const {scale} = project(ship,target);
+    const progress = 1-distance/(target.launcher ? 80 : 72);
+    const ease = 1-(1-Math.min(1,progress*4))**2;
+    const wave = Math.sin(ship.time*(target.launcher ? 1.65 : ship.course.sweep)+target.z);
+    const side = Math.sign(target.origin) || 1;
+    const flank = target.entry==='left' || target.entry==='right';
+    const direction = flank ? (target.entry==='left' ? -1 : 1) : side;
+    const below = target.entry==='below';
+    const reach = flank || below ? 95 : 35;
+    const startX = direction*(flank ? 158 : 90);
+    const startY = below ? 354 : flank ? 256 : 162;
+    const offset = direction*reach + wave*28 - ship.x*3.5;
+    const band = below ? 292 : 232-(target.height-13)*6;
+    const screenX = clamp(lerp(startX,offset,ease),-158,158);
+    const screenY = lerp(startY,band+15*Math.cos(target.z+ship.time*2),ease);
+    target.x = ship.x+screenX/scale;
+    target.y = 8.5-(screenY-230)/scale;
   }
 }
 
@@ -157,10 +179,10 @@ function attack(ship,dt) {
     if (charge(ship,target)<1) continue;
     target.shots++;
     target.cooldown = ship.course.reload;
-    // A projectile must not drift sideways with the ship that fired it.
-    const from = {x:target.x,y:target.y,z:target.z};
-    if (target.launcher) ship.missiles.push({from,age:0});
-    else ship.bolts.push({from,lane:ship.x,age:0});
+    const from = project(ship,target);
+    const projectile = {from,lane:ship.x,age:0};
+    if (target.launcher) ship.missiles.push(projectile);
+    else ship.bolts.push(projectile);
   }
   for (const bolt of ship.bolts) {
     bolt.age += dt;
@@ -199,6 +221,7 @@ export function step(ship,input,dt) {
   }
   maneuver(ship,dt);
   crossGate(ship,oldX,oldZ);
-  shoot(ship,input);
+  // A launch on entry still happens when the player is already firing.
   attack(ship,dt);
+  if (!ship.lost) shoot(ship,input);
 }

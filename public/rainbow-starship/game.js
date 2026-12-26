@@ -117,8 +117,8 @@ function menu(next) {
     ? 'A / D steer · W / S change speed\nAim with the mouse. Hold to fire.'
     : (swapped ? 'Left' : 'Right') + ' thumb steers. Slide ↑ faster, ↓ slower.\nDrag the other thumb to aim and fire.';
   find('p').textContent = next === 'done' ? report()
-    : !first ? 'Purple ships launch guided missiles.\nShoot the orange missiles before impact.\nSteering alone won’t shake them.\n\n'+controls
-    : 'Thread the rings. Shoot or dodge attackers.\nCyan restores a shield. Gold grants twin fire.\n\n' + controls;
+    : !first ? 'Purple ships fire on arrival.\nShoot the orange missiles before impact.\nSteering alone won’t shake them.\n\n'+controls
+    : 'Aim on all sides. Dodge red bolts.\nCyan restores a shield. Gold grants twin fire.\n\n' + controls;
   start.textContent = resume ? 'Resume' : !done ? 'Launch'
     : !first ? 'Replay Aurora Drift' : ship.lost ? 'Retry run' : 'Next · Aurora Drift';
 }

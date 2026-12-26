@@ -24,13 +24,16 @@ export function aurora(code) {
     y:.6, z:40+45*i, radius:4.5,
     type:i===shield || i===10 ? 'shield' : i===power ? 'power' : 'standard'
   }));
+  const entrances = sequence(code,'entrances');
   const enemies = [];
   for (let i=0;i<5;i++) {
     const z = 136+105*i;
     const side = traffic()<.5 ? 1 : -1;
-    enemies.push({x:-side*5,y:12+traffic()*3,z:z-60+Math.floor(traffic()*12),warning:64});
-    enemies.push({x:side*(4+Math.floor(traffic()*3)),y:18,z,launcher:true,warning:80});
-    enemies.push({x:-side*4,y:13,z:z+29,warning:64});
+    const flank = side>0 ? 'right' : 'left';
+    enemies.push({entry:i%2 ? 'above' : 'below',x:-side*5,y:12+traffic()*3,z:z-60+Math.floor(traffic()*12),warning:64});
+    enemies.push({entry:flank,immediate:true,x:side*(4+Math.floor(traffic()*3)),y:18,z,launcher:true,warning:80});
+    enemies.push({entry:i===0 ? 'left' : i===1 ? 'right' :
+      entrances()<.5 ? 'above' : 'below',immediate:i===1 || i===3,x:-side*4,y:13,z:z+29,warning:64});
   }
   return {name:'Aurora Drift',gates,enemies,pace:1.35,reload:1.15,boltTime:.95,sweep:2.9};
 }

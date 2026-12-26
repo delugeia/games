@@ -1,4 +1,4 @@
-import { missilePoint, flightTime, charge, finish, project, visible, score, lerp } from './flight.js';
+import { hullRadius, missilePoint, flightTime, charge, finish, project, visible, score, lerp } from './flight.js';
 
 const colors = ['#ff527b','#ff984c','#ffe969','#4dffc0','#54cffb','#b481ff'];
 const tau = Math.PI*2;
@@ -302,11 +302,11 @@ function enemy(ship,drone) {
   const progress = charge(ship,drone);
   if (progress>0) {
     circle(x,y,29,'#ffbb62',3,-Math.PI/2,tau*progress-Math.PI/2);
-    label('!',x,y-34,24,'#fff264');
+    label('!',x,y<182 ? y+47 : y-34,24,'#fff264');
   }
   ctx.save();
   ctx.translate(x,y);
-  const size = Math.max(1,scale*2.6/15);
+  const size = hullRadius(scale)/15;
   ctx.scale(size,size);
   if (drone.launcher) {
     // Twin vertical launch pods and a gold nose distinguish the missile carrier.
@@ -406,22 +406,19 @@ function combat(ship) {
     label(burst.intercept ? 'INTERCEPT' : '+150',burst.x,burst.y-26,15);
   }
   for (const target of ship.targets) if (visible(ship,target)) enemy(ship,target);
-  for (const missile of ship.missiles) guidedMissile(ship,missile);
   for (const bolt of ship.bolts) {
     const t = bolt.age/ship.course.boltTime;
-    const point = project(ship,{
-      x:lerp(bolt.from.x,bolt.lane,t), y:lerp(bolt.from.y,0,t),
-      z:lerp(bolt.from.z,ship.z,t)
-    });
-    const {x,y} = point;
+    const impact = project(ship,{x:bolt.lane,y:0,z:ship.z});
+    const x = lerp(bolt.from.x,impact.x,t);
+    const y = lerp(bolt.from.y,impact.y,t);
     ctx.shadowColor = '#ff233b';
     ctx.shadowBlur = 16;
     polygon('#ff2048',[x,y-20],[x+10,y],[x,y+15],[x-10,y]);
     circle(x,y,5,'white');
     ctx.shadowBlur = 0;
-    const impact = project(ship,{x:bolt.lane,y:0,z:ship.z});
     line('#ff5c7b',4,[impact.x-34,440],[impact.x+34,440]);
   }
+  for (const missile of ship.missiles) guidedMissile(ship,missile);
 }
 
 function signals(ship) {
