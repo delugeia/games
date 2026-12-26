@@ -1,4 +1,4 @@
-import { missilePoint, flightTime, launchRange, finish, project, visible, score, lerp } from './flight.js';
+import { missilePoint, flightTime, charge, finish, project, visible, score, lerp } from './flight.js';
 
 const colors = ['#ff527b','#ff984c','#ffe969','#4dffc0','#54cffb','#b481ff'];
 const tau = Math.PI*2;
@@ -190,6 +190,89 @@ function gridScene(ship) {
   }
 }
 
+function pickup(ship,gate,x,y,radius) {
+  const shield = gate.type==='shield';
+  const tint = shield ? '#63ffff' : '#ffe665';
+  ctx.save();
+  ctx.translate(x,y);
+  // Spin like a coin, retaining enough width to recognize the emblem edge-on.
+  ctx.scale(.32+.68*Math.abs(Math.cos(ship.time*3.5)),1);
+  if (shield) {
+    polygon(tint,[-10,-9],[10,-9],[8,4],[0,12],[-8,4]);
+    line('#153769',3,[-5,0],[5,0]);
+    line('#153769',3,[0,-5],[0,5]);
+  } else {
+    polygon(tint,[2,-12],[-9,2],[0,2],[-3,13],[10,-3],[3,-3]);
+  }
+  ctx.restore();
+  for (let i=0;i<6;i++) {
+    const angle = ship.time*1.6+i*tau/6;
+    const reach = radius+9+4*Math.cos(angle*3);
+    const sx = x+reach*Math.cos(angle);
+    const sy = y+reach*Math.sin(angle);
+    const length = 3+3*Math.sin(ship.time*9+i*5);
+    polygon('white',[sx,sy-length*1.6],[sx+1.5,sy-1],[sx+length,sy],
+      [sx+1,sy+1],[sx,sy+length*1.6],[sx-1,sy+1],[sx-length,sy],[sx-1.5,sy-1]);
+  }
+}
+
+// One short animation per crossing. Each shard starts on its own rim tick.
+function scatterRing(burst) {
+  if (!burst) return;
+  const t = burst.age/.65;
+  ctx.save();
+  ctx.translate(burst.x,burst.y);
+  for (let i=0;i<24;i++) {
+    const angle = (i+.36)*tau/24;
+    const variation = (i*17%23)/23;
+    const burn = Math.min(1,t*(2+variation*3));
+    ctx.save();
+    ctx.rotate(angle);
+    if (burn<1) {
+      const span = (1-burn)*tau/48;
+      const flicker = Math.sin(t*93+i*12);
+      const r = 90+flicker*3*burn;
+      circle(0,0,r,'#ffffff',3+flicker,-span,span);
+      line('#c4ffff',1.5,[r,-span*r],[r+6*burn,0],[r,span*r]);
+      circle(r+9*burn,span*r,2*(1-burn),'white');
+    }
+    ctx.globalAlpha = 1-t*t;
+    ctx.translate(95+(120+variation*105)*t,(variation-.5)*60*t);
+    ctx.rotate(t*(i%2 ? 8 : -8));
+    ctx.scale(1-t*.65,1-t*.45);
+    ctx.fillStyle = colors[i%6];
+    ctx.fillRect(-3,-9,6,18);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function splash(burst) {
+  const t = 1-burst.life/.6;
+  const paint = burst.launcher ? '#ce8aff' : '#ff4168';
+  ctx.save();
+  ctx.translate(burst.x,burst.y);
+  ctx.globalAlpha = 1-t;
+  circle(0,0,6+t*49,'#ffebb1',4*(1-t));
+  for (let i=0;i<18;i++) {
+    const a = i*tau/18;
+    const distance = (1-(1-t)**3)*(34+(i*31)%45);
+    ctx.save();
+    ctx.translate(Math.cos(a)*distance,Math.sin(a)*distance*.8+26*t*t);
+    if (i%3===0) {
+      ctx.rotate(a+t*(i%2 ? 10 : -10));
+      polygon(i%2 ? paint : '#ffe792',[-8,-4],[7,-2],[-3,7]);
+      line('#fff',1.5,[-8,-4],[7,-2]);
+    } else {
+      ctx.rotate(a);
+      line(paint,2,[-10*(1-t),0],[0,0]);
+      circle(0,0,2.5*(1-t),'#fff7d4');
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 function ring(ship) {
   const gate = ship.course.gates[ship.next];
   if (!gate) return;
@@ -199,15 +282,12 @@ function ring(ship) {
   ctx.shadowBlur = 13;
   if (gate.type==='shield') {
     for(let i=0;i<12;i++) circle(x,y,radius,'#55ffff',6,i*tau/12,(i+.82)*tau/12);
-    polygon('#63ffff',[x-10,y-9],[x+10,y-9],[x+8,y+4],[x,y+12],[x-8,y+4]);
-    line('#153769',3,[x-5,y],[x+5,y]);
-    line('#153769',3,[x,y-5],[x,y+5]);
   } else if (gate.type==='power') {
     circle(x,y,radius,'#ffb634',4);
     circle(x,y,radius+7,'#ffe997',2);
-    polygon('#ffe665',[x+2,y-12],[x-9,y+2],[x,y+2],[x-3,y+13],[x+10,y-3],[x+3,y-3]);
   } else circle(x,y,radius,'#fff',4);
   ctx.shadowBlur = 0;
+  if (gate.type!=="standard") pickup(ship,gate,x,y,radius);
   if(gate.type==="standard") for(let i=0;i<24;i++) circle(x,y,radius+5,colors[i%6],4,i*tau/24,(i+.72)*tau/24);
   // The triangle stays on the ship's line. It turns green inside the opening.
   const safe = Math.abs(ship.x-gate.x)<=gate.radius-1.7;
@@ -219,10 +299,9 @@ function ring(ship) {
 
 function enemy(ship,drone) {
   const {x,y,scale} = project(ship,drone);
-  const distance = drone.z-ship.z;
-  if (!drone.fired && distance<=drone.warning) {
-    const charge = (drone.warning-distance)/(drone.warning-(drone.launcher ? launchRange : 30));
-    circle(x,y,29,'#ffbb62',3,-Math.PI/2,tau*charge-Math.PI/2);
+  const progress = charge(ship,drone);
+  if (progress>0) {
+    circle(x,y,29,'#ffbb62',3,-Math.PI/2,tau*progress-Math.PI/2);
     label('!',x,y-34,24,'#fff264');
   }
   ctx.save();
@@ -321,14 +400,15 @@ function guidedMissile(ship,missile) {
 }
 
 function combat(ship) {
-  for (const target of ship.targets) if (visible(ship,target)) enemy(ship,target);
   for (const burst of ship.bursts) {
-    circle(burst.x,burst.y,45-burst.life*82,'#ffe692',burst.life*10);
+    if (burst.intercept) circle(burst.x,burst.y,45-burst.life*82,'#ffe692',burst.life*10);
+    else splash(burst);
     label(burst.intercept ? 'INTERCEPT' : '+150',burst.x,burst.y-26,15);
   }
+  for (const target of ship.targets) if (visible(ship,target)) enemy(ship,target);
   for (const missile of ship.missiles) guidedMissile(ship,missile);
   for (const bolt of ship.bolts) {
-    const t = bolt.age/1.25;
+    const t = bolt.age/ship.course.boltTime;
     const point = project(ship,{
       x:lerp(bolt.from.x,bolt.lane,t), y:lerp(bolt.from.y,0,t),
       z:lerp(bolt.from.z,ship.z,t)
@@ -345,18 +425,20 @@ function combat(ship) {
 }
 
 function signals(ship) {
-  label(ship.time.toFixed(1)+' s',200,65,15);
+  if (!ship.bolts.length) label(ship.time.toFixed(1)+' s',200,65,15);
   for (let i=0;i<3;i++) {
     const x = 16+i*25;
     polygon(i<ship.shields?'#50ffe0':'#553756',[x,55],[x+21,55],[x+18,65],[x-3,65]);
   }
-  const charging = ship.targets.find(t => visible(ship,t) && !t.fired && t.z-ship.z<=t.warning);
+  const locking = ship.targets.some(t => t.launcher && charge(ship,t)>0);
+  const charging = ship.targets.some(t => charge(ship,t)>0);
   const incoming = ship.missiles[0];
   const warning = incoming ? 'SHOOT MISSILE  '+(flightTime-incoming.age).toFixed(1)+'s'
-    : charging?.launcher ? 'GUIDED MISSILE LOCK' : ship.bolts.length ? 'DODGE!' : charging ? 'ENEMY LOCKING' :
+    : locking ? 'GUIDED MISSILE LOCK' : charging && !ship.bolts.length ? 'ENEMY LOCKING' :
     ship.protection ? 'SHIELD HIT' : ship.next===ship.course.gates.length ? 'FINISH AHEAD' : '';
   if (!ship.shields) label('NO SHIELD',55,87,15,'#ff8e9a');
   if (warning) label(warning,200,102,19,'#ffb58f');
+  if (ship.bolts.length) label('DODGE!',200,75,17,'#ffad94');
   if (ship.pulse) {
     ctx.globalAlpha = Math.min(1,ship.pulse*3);
     label(ship.notice,200,132,17,ship.notice==='MISSED'?'#ccc4de':'#76ffdf');
@@ -375,6 +457,7 @@ export function draw(canvas,ship,input,active,grid) {
   ctx.setTransform(width/400,0,0,width/400,0,0);
   if (grid) gridScene(ship);
   else space(ship);
+  scatterRing(ship.ringBurst);
   upcomingRings(ship);
   ring(ship);
   combat(ship);

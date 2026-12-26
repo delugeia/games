@@ -6,28 +6,30 @@ export const gates = [
   [510,0,'power'], [565,0]
 ].map(([z,x,type='standard']) => ({x,y:.6,z,type,radius:4.5}));
 
-// Each interceptor takes one shot. The first starts charging farther away.
-// Staggered heights keep the formation visible above the ring line.
+// The first pair gives a short aiming warm-up before the first armed patrol.
 export const enemies = [
-  [297,0,8.5], [354,6,16], [405,-3,15,64], [478,5,16,54],
-  [542,-7,15,51], [565,7,14,51], [586,0,20,51]
+  [74,-4,14], [94,5,18], [122,1,13,68], [164,-5,16,64],
+  [208,6,13,64], [256,-4,18,64], [297,0,11], [354,6,16,64],
+  [405,-3,15,64], [442,-6,12], [478,5,16,64],
+  [542,-7,15,64], [565,7,14,64], [586,0,19,64]
 ].map(([z,x,y,warning]) => ({z,x,y,warning}));
 
 export const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 export const lerp = (a,b,t) => a + (b-a)*t;
 
-export const firstLight = {name:'First Light',gates,enemies};
+export const firstLight = {name:'First Light',gates,enemies,pace:1.25,reload:1.45,boltTime:1.05,sweep:2.4};
+export const boltRange = 38;
 export const flightTime = 3.4;
 export const launchRange = 42;
 
 export function launch(course=firstLight,carry=0) {
   return {
     course, carry, intercepted:0, missiles:[],
-    x:0, z:0, bank:0, speed:1, time:0, countdown:3,
+    x:0, z:0, bank:0, speed:course.pace, time:0, countdown:3,
     shields:3, protection:0, lost:false, twin:0, shot:0,
     next:0, passed:0, kills:0, notice:'', pulse:0,
-    targets:course.enemies.map(enemy => ({...enemy, destroyed:false, fired:false})),
-    bolts:[], bursts:[]
+    targets:course.enemies.map(enemy => ({...enemy, origin:enemy.x, destroyed:false, shots:0, cooldown:0})),
+    bolts:[], bursts:[], ringBurst:null
   };
 }
 
@@ -57,6 +59,8 @@ function crossGate(ship,oldX,oldZ) {
   ship.notice = 'MISSED';
   if (Math.abs(crossing-gate.x) > gate.radius-1.7) return;
   ship.passed++;
+  // Anchor the debris to the exact crossing, independent of later steering.
+  ship.ringBurst = {...project({x:crossing,z:gate.z},gate),age:0,type:gate.type};
   ship.notice = 'RING +100';
   if (gate.type === 'shield') {
     ship.notice = ship.shields < 3 ? 'SHIELD RESTORED +100' : 'SHIELD FULL +100';
@@ -69,7 +73,7 @@ function crossGate(ship,oldX,oldZ) {
 }
 
 export function visible(ship,target) {
-  return !target.destroyed && target.z >= ship.z && target.z-ship.z <= 72;
+  return !target.destroyed && target.z >= ship.z && target.z-ship.z <= (target.launcher ? 80 : 72);
 }
 
 function shoot(ship,input) {
@@ -98,7 +102,7 @@ function shoot(ship,input) {
       if (distance > Math.max(15/point.scale,2.6)) continue;
       target.destroyed = true;
       ship.kills++;
-      ship.bursts.push({...point, life:.45});
+      ship.bursts.push({...point, life:.6,launcher:target.launcher});
       break;
     }
   }
@@ -125,20 +129,42 @@ function damage(ship) {
   else ship.lost = true;
 }
 
+// Charge and fire use the same clock as the warning arc. A carrier launches
+// once. Regular attackers can fire again while they remain in front.
+export function charge(ship,target) {
+  if (!target.warning || !visible(ship,target)) return 0;
+  if (target.shots) {
+    if (target.launcher || target.shots>=2) return 0;
+    return 1-target.cooldown/ship.course.reload;
+  }
+  const range = target.launcher ? launchRange : boltRange;
+  return clamp((target.warning-(target.z-ship.z))/(target.warning-range),0,1);
+}
+
+function maneuver(ship,dt) {
+  for (const target of ship.targets) {
+    if (!visible(ship,target)) continue;
+    target.cooldown = Math.max(0,target.cooldown-dt);
+    // Store one position for the rendered hull and the weapon hit test.
+    const rate = target.launcher ? 1.65 : ship.course.sweep;
+    const reach = target.launcher ? 2.2 : 3;
+    target.x = target.origin+reach*Math.sin(ship.time*rate+target.z);
+  }
+}
+
 function attack(ship,dt) {
   for (const target of ship.targets) {
-    if (!target.warning || target.fired || target.destroyed || target.z-ship.z > (target.launcher ? launchRange : 30)) continue;
-    target.fired = true;
-    if (target.launcher) {
-      ship.missiles.push({from:target,age:0});
-      continue;
-    }
-    // Lock onto the current lane. Steering after launch dodges the bolt.
-    ship.bolts.push({from:target, lane:ship.x, age:0});
+    if (charge(ship,target)<1) continue;
+    target.shots++;
+    target.cooldown = ship.course.reload;
+    // A projectile must not drift sideways with the ship that fired it.
+    const from = {x:target.x,y:target.y,z:target.z};
+    if (target.launcher) ship.missiles.push({from,age:0});
+    else ship.bolts.push({from,lane:ship.x,age:0});
   }
   for (const bolt of ship.bolts) {
     bolt.age += dt;
-    if (bolt.age < 1.25 || ship.protection || Math.abs(ship.x-bolt.lane)>1.7) continue;
+    if (bolt.age < ship.course.boltTime || ship.protection || Math.abs(ship.x-bolt.lane)>1.7) continue;
     damage(ship);
   }
   for (const missile of ship.missiles) {
@@ -146,7 +172,7 @@ function attack(ship,dt) {
     if (missile.age >= flightTime) damage(ship);
   }
   ship.missiles = ship.missiles.filter(missile => missile.age < flightTime);
-  ship.bolts = ship.bolts.filter(bolt => bolt.age < 1.25);
+  ship.bolts = ship.bolts.filter(bolt => bolt.age < ship.course.boltTime);
 }
 
 export function step(ship,input,dt) {
@@ -158,7 +184,7 @@ export function step(ship,input,dt) {
   }
   const oldX = ship.x;
   const oldZ = ship.z;
-  ship.speed = clamp(ship.speed + input.throttle*dt*.55, .65, 1.5);
+  ship.speed = clamp(ship.speed + input.throttle*dt*.55, .65, 1.8);
   dt = Math.min(dt,(finish-ship.z)/(ship.speed*10));
   ship.time += dt;
   ship.bank = lerp(ship.bank,input.steer,dt*22);
@@ -167,6 +193,11 @@ export function step(ship,input,dt) {
   for (const key of ['pulse','protection','shot','twin']) ship[key] = Math.max(0,ship[key]-dt);
   for (const burst of ship.bursts) burst.life -= dt;
   ship.bursts = ship.bursts.filter(burst => burst.life>0);
+  if (ship.ringBurst) {
+    ship.ringBurst.age += dt;
+    if (ship.ringBurst.age>=.65) ship.ringBurst = null;
+  }
+  maneuver(ship,dt);
   crossGate(ship,oldX,oldZ);
   shoot(ship,input);
   attack(ship,dt);

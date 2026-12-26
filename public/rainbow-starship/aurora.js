@@ -17,7 +17,7 @@ export function aurora(code) {
   const spacing = .75+route()*.23;
   const shield = pickups()<.5 ? 3 : 4;
   const power = pickups()<.5 ? 8 : 9;
-  // Even at 15 units/s, 45 units allow three seconds to shift at most six
+  // Even at 18 units/s, 45 units allow 2.5 seconds to shift at most six
   // lanes. The bounded curve stays clear of both course edges by construction.
   const gates = Array.from({length:13},(_,i) => ({
     x:Math.round(amplitude*Math.sin(phase+i*spacing)),
@@ -28,8 +28,9 @@ export function aurora(code) {
   for (let i=0;i<5;i++) {
     const z = 136+105*i;
     const side = traffic()<.5 ? 1 : -1;
-    enemies.push({x:-side*5,y:12+traffic()*3,z:z-60+Math.floor(traffic()*12)});
-    enemies.push({x:side*(4+Math.floor(traffic()*3)),y:18,z,launcher:true,warning:72});
+    enemies.push({x:-side*5,y:12+traffic()*3,z:z-60+Math.floor(traffic()*12),warning:64});
+    enemies.push({x:side*(4+Math.floor(traffic()*3)),y:18,z,launcher:true,warning:80});
+    enemies.push({x:-side*4,y:13,z:z+29,warning:64});
   }
-  return {name:'Aurora Drift',gates,enemies};
+  return {name:'Aurora Drift',gates,enemies,pace:1.35,reload:1.15,boltTime:.95,sweep:2.9};
 }
