@@ -20,7 +20,18 @@
     <small>01 &nbsp; / &nbsp; FIRST LIGHT</small>
     <h1>Rainbow Starship</h1>
     <p></p>
+    <div id="challenge" hidden>
+      <label>Code <input id="code" autocomplete="off" spellcheck="false" maxlength="14"></label>
+      <span id="best"></span>
+    </div>
+    <div id="note" role="status"></div>
+    <input id="share" aria-label="Challenge text" readonly hidden>
     <button id="start">Launch</button>
+    <div id="actions">
+      <button hidden id="retry">Retry run</button>
+      <button hidden id="fresh">New run</button>
+      <button hidden id="copy">Copy link</button>
+    </div>
     <div id="options" hidden>
       <button id="swap"></button>
       <button id="sound"></button>

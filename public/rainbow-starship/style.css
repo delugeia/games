@@ -35,3 +35,10 @@ section button { border-radius:99px; padding:0 5cqw; min-height:max(40px,12cqw) 
 .report p { font: bold 4.2cqw/1.65 monospace; white-space:pre }
 section { padding-block:3cqw }
 section p { font-size:3.75cqw; line-height:1.35; margin:2cqw auto 3cqw }
+#actions button { font-size:3.65cqw; padding:0 2cqw; color:#aeeaff; min-height:44px }
+#challenge, #note { color:#b7ebff; font-size:3.4cqw }
+#challenge, #note:not(:empty) { margin-bottom:2cqw }
+input { user-select:text; background:#151538; border:1px solid #7669a4; color:white; border-radius:2cqw; padding:2cqw; font:bold 4cqw monospace; width:94% }
+#code { width:34cqw; margin:0 2cqw; text-align:center; text-transform:uppercase }
+.report p { line-height:1.4 }
+section { max-height:91%; overflow:auto }

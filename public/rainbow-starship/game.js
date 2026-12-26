@@ -1,4 +1,6 @@
-import { launch, step, clamp, finish, lerp, gates, enemies, score, targetTime } from './flight.js';
+import { launch, step, clamp, finish, lerp, firstLight, score, targetTime } from './flight.js';
+import { aurora } from './aurora.js';
+import { initialCode, normalize, newCode, selectCode, best } from './challenge.js';
 import { draw } from './view.js';
 
 import { enableSound, playEvents } from './sound.js';
@@ -41,6 +43,16 @@ sound.onclick = () => {
   enableSound(audible);
   updateOptions();
 };
+const retry = find('#retry');
+const fresh = find('#fresh');
+const copy = find('#copy');
+const entry = find('#code');
+const note = find('#note');
+let code = initialCode();
+if (location.hash && !normalize(location.hash.slice(1))) {
+  note.textContent = 'Invalid link code. Using '+code+'.';
+}
+selectCode(code);
 let ship = launch();
 let previous = ship;
 let mode = 'ready';
@@ -67,10 +79,11 @@ function report() {
   const points = score(ship);
   return [
     'Time  ' + ship.time.toFixed(2) + ' s  /  ' + targetTime + ' s target',
-    'Rings  ' + ship.passed + '/' + gates.length + '    +' + points.rings,
-    'Enemies  ' + ship.kills + '/' + enemies.length + '    +' + points.combat,
+    'Rings  ' + ship.passed + '/' + ship.course.gates.length + '    +' + points.rings,
+    'Enemies  ' + ship.kills + '/' + ship.course.enemies.length + '    +' + points.combat,
     'Pace    +' + points.pace,
-    'Total    ' + points.total
+    ship.course===firstLight ? 'Total    '+points.total :
+      'Intercepted  '+ship.intercepted+'\nCourse  '+points.total+'    Run  '+(ship.carry+points.total)
   ].join('\n');
 }
 
@@ -83,20 +96,87 @@ function menu(next) {
   if (!options.hidden) updateOptions();
   if (playing()) return;
   const done = ship.lost || ship.z === finish;
+  const first = ship.course===firstLight;
+  const results = next==='done';
+  const complete = !first && !ship.lost && ship.z===finish;
+  const ready = next==='ready' && first;
+  const record = best(code,complete ? ship.carry+score(ship).total : 0);
+  find('small').textContent = (first ? '01' : '02')+' / '+ship.course.name.toUpperCase();
+  find('#challenge').hidden = !ready;
+  if (ready && entry.value!==code) entry.value = code;
+  find('#best').textContent = 'Best run '+(record || '–');
+  retry.hidden = !results || (first && ship.lost);
+  fresh.hidden = !ready && !results;
+  copy.hidden = !ready && !results;
+  find('#share').hidden = true;
+  if (!ready) note.textContent = results ? code+(complete ? ' · Best '+record : '') : '';
   panel.classList.toggle('report',done && next === 'done');
   const resume = ship.countdown < 3 && !done;
-  find('h1').textContent = {ready:'Rainbow Starship', paused:'Paused', settings:'Controls', done:ship.lost ? 'Ship lost' : 'Course clear'}[next];
+  find('h1').textContent = {ready:first ? 'Rainbow Starship' : 'Aurora Drift', paused:'Paused', settings:'Controls', done:ship.lost ? 'Ship lost' : complete ? 'Run complete' : 'Course clear'}[next];
   const controls = fine.matches && next !== 'settings'
     ? 'A / D steer · W / S change speed\nAim with the mouse. Hold to fire.'
     : (swapped ? 'Left' : 'Right') + ' thumb steers. Slide ↑ faster, ↓ slower.\nDrag the other thumb to aim and fire.';
   find('p').textContent = next === 'done' ? report()
+    : !first ? 'Purple ships launch guided missiles.\nShoot the orange missiles before impact.\nSteering alone won’t shake them.\n\n'+controls
     : 'Thread the rings. Shoot or dodge attackers.\nCyan restores a shield. Gold grants twin fire.\n\n' + controls;
-  start.textContent = resume ? 'Resume' : done ? 'Retry' : 'Launch';
+  start.textContent = resume ? 'Resume' : !done ? 'Launch'
+    : !first ? 'Replay Aurora Drift' : ship.lost ? 'Retry run' : 'Next · Aurora Drift';
 }
 
+function resetRun(nextCode) {
+  code = selectCode(nextCode);
+  previous = ship = launch();
+  note.textContent = '';
+  menu('ready');
+}
+
+function applyEntry() {
+  if (find('#challenge').hidden) return true;
+  const chosen = normalize(entry.value);
+  if (!chosen) {
+    note.textContent = 'Use RS1 and six letters or digits.';
+    entry.focus();
+    return false;
+  }
+  if (chosen!==code) resetRun(chosen);
+  return true;
+}
+
+entry.onkeydown = event => {
+  if (event.key==='Enter' && applyEntry()) entry.blur();
+};
+entry.oninput = () => {
+  note.textContent = '';
+  find('#share').hidden = true;
+  const chosen = normalize(entry.value);
+  find('#best').textContent = chosen ? 'Best run '+(best(chosen) || '–') : '';
+};
+fresh.onclick = () => resetRun(newCode(code));
+retry.onclick = () => resetRun(code);
+copy.onclick = async () => {
+  if (!applyEntry()) return;
+  const complete = ship.course!==firstLight && !ship.lost && ship.z===finish;
+  const result = mode==='done' ? ' · '+(complete ? 'Score ' : 'Partial ')+(ship.carry+score(ship).total) : '';
+  const message = 'Rainbow Starship '+code+result+' '+location.href;
+  try {
+    await navigator.clipboard.writeText(message);
+    note.textContent = 'Copied '+code;
+  } catch {
+    const share = find('#share');
+    share.hidden = false;
+    share.value = message;
+    share.select();
+  }
+};
 start.onclick = () => {
+  if (!applyEntry()) return;
   enableSound(audible);
-  if (ship.lost || ship.z === finish) previous = ship = launch();
+  if (ship.course===firstLight && ship.z===finish && !ship.lost) {
+    previous = ship = launch(aurora(code),score(ship).total);
+    menu('ready');
+    return;
+  }
+  if (ship.lost || ship.z===finish) previous = ship = launch(ship.course,ship.carry);
   menu('flight');
 };
 pause.onclick = () => menu('paused');

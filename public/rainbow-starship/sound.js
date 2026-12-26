@@ -1,4 +1,4 @@
-import { finish, gates } from './flight.js';
+import { finish } from './flight.js';
 
 let audio;
 let output;
@@ -51,10 +51,15 @@ export function playEvents(before,ship) {
   }
   if (ship.shot>before.shot) tone(ship.twin ? 1250 : 940,215,.095,.105,0,'triangle');
   if (ship.kills>before.kills) tone(350,42,.32,.68,0,'triangle');
+  if (ship.intercepted>before.intercepted) chime([784,1047]);
+  if (ship.missiles.length>before.missiles.length) {
+    tone(830,310,.4,.48,0,'triangle');
+    tone(830,310,.4,.48,.3,'triangle');
+  }
   if (ship.bolts.length>before.bolts.length) tone(410,825,.3,.3,0,'triangle');
   if (ship.shields<before.shields) tone(185,40,.5,.52,0,'sawtooth');
   if (ship.passed>before.passed) {
-    const type = gates[before.next].type;
+    const type = ship.course.gates[before.next].type;
     chime({standard:[659,988],shield:[523,659,784],power:[740,988,1480]}[type]);
   }
   if (ship.lost) chime([330,247,196,110]);

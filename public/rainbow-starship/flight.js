@@ -16,12 +16,17 @@ export const enemies = [
 export const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 export const lerp = (a,b,t) => a + (b-a)*t;
 
-export function launch() {
+export const firstLight = {name:'First Light',gates,enemies};
+export const flightTime = 3.4;
+export const launchRange = 42;
+
+export function launch(course=firstLight,carry=0) {
   return {
+    course, carry, intercepted:0, missiles:[],
     x:0, z:0, bank:0, speed:1, time:0, countdown:3,
     shields:3, protection:0, lost:false, twin:0, shot:0,
     next:0, passed:0, kills:0, notice:'', pulse:0,
-    targets:enemies.map(enemy => ({...enemy, destroyed:false, fired:false})),
+    targets:course.enemies.map(enemy => ({...enemy, destroyed:false, fired:false})),
     bolts:[], bursts:[]
   };
 }
@@ -43,7 +48,7 @@ export function project(ship, object) {
 }
 
 function crossGate(ship,oldX,oldZ) {
-  const gate = gates[ship.next];
+  const gate = ship.course.gates[ship.next];
   if (!gate || ship.z < gate.z) return;
   // Each gate is consumed once. Interpolate at its plane even at full throttle.
   const crossing = lerp(oldX,ship.x,(gate.z-oldZ)/(ship.z-oldZ));
@@ -75,6 +80,17 @@ function shoot(ship,input) {
     x:input.x+offset, y:input.y, offset
   }));
   for (const beam of ship.tracers) {
+    // Give an incoming missile priority when it overlaps its launcher.
+    const index = ship.missiles.findIndex(missile => {
+      const point = missilePoint(ship,missile);
+      return Math.hypot(beam.x-point.x,beam.y-point.y) <= point.radius;
+    });
+    if (index >= 0) {
+      const [missile] = ship.missiles.splice(index,1);
+      ship.intercepted++;
+      ship.bursts.push({...missilePoint(ship,missile),life:.45,intercept:true});
+      continue;
+    }
     for (const target of ship.targets) {
       if (!visible(ship,target)) continue;
       const point = project(ship,target);
@@ -88,20 +104,48 @@ function shoot(ship,input) {
   }
 }
 
+// A fixed flight time keeps the defense window independent of throttle.
+// The guidance curve follows the live ship and converges on its cockpit.
+export function missilePoint(ship,missile) {
+  const t = missile.age/flightTime;
+  // Approach from the launch side so holding fire at center is not a blanket defense.
+  const arc = Math.sign(missile.from.x)*5*Math.sin(Math.PI*t);
+  const point = project(ship,{
+    x:lerp(missile.from.x,ship.x,t)+arc,
+    y:missile.from.y*(1-t*t),
+    z:ship.z+launchRange*(1-t)
+  });
+  return {...point,radius:23+9*t};
+}
+
+function damage(ship) {
+  if (ship.protection) return;
+  ship.protection = 1;
+  if (ship.shields) ship.shields--;
+  else ship.lost = true;
+}
+
 function attack(ship,dt) {
   for (const target of ship.targets) {
-    if (!target.warning || target.fired || target.destroyed || target.z-ship.z > 30) continue;
+    if (!target.warning || target.fired || target.destroyed || target.z-ship.z > (target.launcher ? launchRange : 30)) continue;
     target.fired = true;
+    if (target.launcher) {
+      ship.missiles.push({from:target,age:0});
+      continue;
+    }
     // Lock onto the current lane. Steering after launch dodges the bolt.
     ship.bolts.push({from:target, lane:ship.x, age:0});
   }
   for (const bolt of ship.bolts) {
     bolt.age += dt;
     if (bolt.age < 1.25 || ship.protection || Math.abs(ship.x-bolt.lane)>1.7) continue;
-    ship.protection = 1;
-    if (ship.shields) ship.shields--;
-    else ship.lost = true;
+    damage(ship);
   }
+  for (const missile of ship.missiles) {
+    missile.age += dt;
+    if (missile.age >= flightTime) damage(ship);
+  }
+  ship.missiles = ship.missiles.filter(missile => missile.age < flightTime);
   ship.bolts = ship.bolts.filter(bolt => bolt.age < 1.25);
 }
 

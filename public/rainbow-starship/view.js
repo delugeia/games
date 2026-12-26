@@ -1,4 +1,4 @@
-import { gates, finish, project, visible, score, lerp } from './flight.js';
+import { missilePoint, flightTime, launchRange, finish, project, visible, score, lerp } from './flight.js';
 
 const colors = ['#ff527b','#ff984c','#ffe969','#4dffc0','#54cffb','#b481ff'];
 const tau = Math.PI*2;
@@ -131,7 +131,7 @@ function space(ship) {
 
 function upcomingRings(ship) {
   for (let offset=2;offset>=1;offset--) {
-    const gate = gates[ship.next+offset];
+    const gate = ship.course.gates[ship.next+offset];
     if (!gate) continue;
     const {x,y,scale} = project(ship,gate);
     ctx.globalAlpha = offset===1 ? .68 : .4;
@@ -191,7 +191,7 @@ function gridScene(ship) {
 }
 
 function ring(ship) {
-  const gate = gates[ship.next];
+  const gate = ship.course.gates[ship.next];
   if (!gate) return;
   const {x,y,scale} = project(ship,gate);
   const radius = gate.radius*scale;
@@ -221,7 +221,7 @@ function enemy(ship,drone) {
   const {x,y,scale} = project(ship,drone);
   const distance = drone.z-ship.z;
   if (!drone.fired && distance<=drone.warning) {
-    const charge = (drone.warning-distance)/(drone.warning-30);
+    const charge = (drone.warning-distance)/(drone.warning-(drone.launcher ? launchRange : 30));
     circle(x,y,29,'#ffbb62',3,-Math.PI/2,tau*charge-Math.PI/2);
     label('!',x,y-34,24,'#fff264');
   }
@@ -229,6 +229,22 @@ function enemy(ship,drone) {
   ctx.translate(x,y);
   const size = Math.max(1,scale*2.6/15);
   ctx.scale(size,size);
+  if (drone.launcher) {
+    // Twin vertical launch pods and a gold nose distinguish the missile carrier.
+    ctx.shadowColor = '#bd4bff';
+    ctx.shadowBlur = 8;
+    polygon('#bc87ff',[-20,-12],[0,-5],[20,-12],[0,17]);
+    polygon('#462377',[-15,-6],[0,0],[15,-6],[0,12]);
+    for (const side of [-1,1]) {
+      const pod = side*16;
+      line('#f7dfff',7,[pod,-14],[pod,9]);
+      line('#6b35c7',4,[pod,-11],[pod,5]);
+      circle(pod,8,3,'#ff8b32');
+    }
+    polygon('#ffcf54',[0,-11],[6,3],[0,13],[-6,3]);
+    ctx.restore();
+    return;
+  }
   ctx.shadowColor = '#ff2454';
   ctx.shadowBlur = 9;
   polygon('#ff4168',[-19,-10],[0,-5],[19,-10],[12,5],[0,12],[-12,5]);
@@ -287,12 +303,30 @@ function sight(ship,input) {
   ctx.shadowBlur = 0;
 }
 
+function guidedMissile(ship,missile) {
+  const {x,y,radius} = missilePoint(ship,missile);
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.scale(radius/24,radius/24);
+  ctx.shadowColor = '#ff501e';
+  ctx.shadowBlur = 12;
+  circle(0,0,23,'#4d102bec');
+  circle(0,0,23,'#ffb535',2);
+  polygon('#ff7e26',[-6,-9],[0,-32-4*Math.sin(ship.time*36)],[6,-9]);
+  polygon('#ff5830',[-13,-12],[0,-6],[13,-12],[8,6],[0,18],[-8,6]);
+  ctx.shadowBlur = 0;
+  polygon('white',[-5,-10],[5,-10],[5,6],[0,14],[-5,6]);
+  line('#ff4823',4,[-5,1],[5,1]);
+  ctx.restore();
+}
+
 function combat(ship) {
   for (const target of ship.targets) if (visible(ship,target)) enemy(ship,target);
   for (const burst of ship.bursts) {
     circle(burst.x,burst.y,45-burst.life*82,'#ffe692',burst.life*10);
-    label('+150',burst.x,burst.y-26,15);
+    label(burst.intercept ? 'INTERCEPT' : '+150',burst.x,burst.y-26,15);
   }
+  for (const missile of ship.missiles) guidedMissile(ship,missile);
   for (const bolt of ship.bolts) {
     const t = bolt.age/1.25;
     const point = project(ship,{
@@ -316,9 +350,11 @@ function signals(ship) {
     const x = 16+i*25;
     polygon(i<ship.shields?'#50ffe0':'#553756',[x,55],[x+21,55],[x+18,65],[x-3,65]);
   }
-  const charging = ship.targets.some(t => visible(ship,t) && !t.fired && t.z-ship.z<=t.warning);
-  const warning = ship.bolts.length ? 'DODGE!' : charging ? 'ENEMY LOCKING' :
-    ship.protection ? 'SHIELD HIT' : ship.next===gates.length ? 'FINISH AHEAD' : '';
+  const charging = ship.targets.find(t => visible(ship,t) && !t.fired && t.z-ship.z<=t.warning);
+  const incoming = ship.missiles[0];
+  const warning = incoming ? 'SHOOT MISSILE  '+(flightTime-incoming.age).toFixed(1)+'s'
+    : charging?.launcher ? 'GUIDED MISSILE LOCK' : ship.bolts.length ? 'DODGE!' : charging ? 'ENEMY LOCKING' :
+    ship.protection ? 'SHIELD HIT' : ship.next===ship.course.gates.length ? 'FINISH AHEAD' : '';
   if (!ship.shields) label('NO SHIELD',55,87,15,'#ff8e9a');
   if (warning) label(warning,200,102,19,'#ffb58f');
   if (ship.pulse) {
@@ -349,8 +385,8 @@ export function draw(canvas,ship,input,active,grid) {
   line('#8273df66',1,[0,474],[400,474]);
   line('#8273df66',1,[200,500],[200,650]);
   label('SCORE',16,19,13,'#c9bcff','left');
-  label(String(score(ship).total).padStart(4,'0'),16,43,22,'white','left');
-  label('FIRST LIGHT',200,25,16);
+  label(String(ship.carry+score(ship).total).padStart(4,'0'),16,43,22,'white','left');
+  label(ship.course.name.toUpperCase(),200,25,16);
   line('#56457c',5,[122,40],[278,40]);
   line('#62ffdc',5,[122,40],[122+156*ship.z/finish,40]);
   label('SPEED',384,19,13,'#c9bcff','right');
