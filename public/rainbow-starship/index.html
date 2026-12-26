@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Rainbow Starship</title>
+<link rel="stylesheet" href="style.css">
+<header>
+  <a href="/">← Games</a>
+  <button id="pause" aria-label="Pause" disabled>Ⅱ</button>
+  <button id="settings" aria-label="Settings">⚙</button>
+  <button id="full" hidden aria-label="Enter fullscreen"><svg viewBox="0 0 24 24"><path/></svg></button>
+</header>
+<main>
+  <canvas aria-label="Flight course"></canvas>
+  <div id="pads">
+    <div id="aim"><i>⊕</i>Aim + fire</div>
+    <div id="fly"><i>✥</i>Flight</div>
+  </div>
+  <section>
+    <small>01 &nbsp; / &nbsp; FIRST LIGHT</small>
+    <h1>Rainbow Starship</h1>
+    <p></p>
+    <button id="start">Launch</button>
+    <button id="swap" hidden></button>
+  </section>
+</main>
+<script type="module" src="game.js"></script>
+</html>

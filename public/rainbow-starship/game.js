@@ -1,0 +1,175 @@
+import { launch, step, clamp, finish, lerp } from './flight.js';
+import { draw } from './view.js';
+
+const find = selector => document.querySelector(selector);
+const panel = find('section');
+const canvas = find('canvas');
+const pads = find('#pads');
+const pause = find('#pause');
+const start = find('#start');
+const swap = find('#swap');
+const full = find('#full');
+const fine = matchMedia('(pointer:fine)');
+const preference = 'rainbow-starship.v1.swap';
+let swapped = false;
+try { swapped = localStorage.getItem(preference) === 'true'; } catch {}
+let ship = launch();
+let previous = ship;
+let mode = 'ready';
+const keys = new Set();
+const touches = new Map();
+const input = {};
+const playing = () => mode === 'flight';
+
+function resetControls() {
+  keys.clear();
+  touches.clear();
+  Object.assign(input,{ steer:0, throttle:0, x:200, y:230, fire:false });
+  for (const stick of pads.querySelectorAll('i')) stick.style.transform = '';
+}
+
+function layout() {
+  pads.style.flexDirection = swapped ? 'row-reverse' : 'row';
+  find('#aim i').textContent = fine.matches ? 'Mouse' : '⊕';
+  find('#fly i').textContent = fine.matches ? 'WASD' : '✥';
+  swap.textContent = 'Swap thumbs';
+}
+
+function menu(next) {
+  resetControls();
+  mode = next;
+  panel.hidden = playing();
+  pause.disabled = !playing();
+  swap.hidden = next !== 'settings';
+  if (playing()) return;
+  const done = next === 'done';
+  const resume = ship.z > 0 && ship.z < finish;
+  find('h1').textContent = {ready:'Rainbow Starship', paused:'Paused', settings:'Controls', done:'Flight report'}[next];
+  const controls = fine.matches && next !== 'settings'
+    ? 'A / D steer · W / S change speed\nAim with the mouse. Hold to fire.'
+    : (swapped ? 'Left' : 'Right') + ' thumb steers. Slide ↑ faster, ↓ slower.\nDrag the other thumb to aim and fire.';
+  find('p').textContent = done
+    ? (ship.passed ? 'Ring cleared  +100' : 'Ring missed') + '  ·  ' +
+      (ship.destroyed ? 'Drone hit  +150' : 'Drone escaped')
+    : 'Fly through the left ring. Hit the right drone.\n' + controls;
+  start.textContent = resume ? 'Resume' : done ? 'Fly again' : 'Launch';
+}
+
+start.onclick = () => {
+  if (ship.z === finish) previous = ship = launch();
+  menu('flight');
+};
+pause.onclick = () => menu('paused');
+find('#settings').onclick = () => menu('settings');
+swap.onclick = () => {
+  swapped = !swapped;
+  try { localStorage.setItem(preference, String(swapped)); } catch {}
+  layout();
+  menu('settings');
+};
+function interrupt() {
+  if (playing()) menu('paused');
+}
+window.addEventListener('blur',interrupt);
+document.addEventListener('visibilitychange', () => { if (document.hidden) interrupt(); });
+fine.onchange = layout;
+window.addEventListener('keydown', event => {
+  if (event.code === 'KeyP' && !event.repeat) {
+    if (playing()) interrupt();
+    else if (mode === 'paused') menu('flight');
+  } else if (playing()) keys.add(event.code);
+});
+window.addEventListener('keyup',event => keys.delete(event.code));
+
+// Each thumb keeps its first role and origin until release, even across the center.
+pads.onpointerdown = event => {
+  if (!playing() || event.pointerType === 'mouse') return;
+  const role = event.target.closest('#fly') ? 'fly' : 'aim';
+  if ([...touches.values()].some(touch => touch.role === role)) return;
+  pads.setPointerCapture(event.pointerId);
+  touches.set(event.pointerId,{ role, x:event.clientX, y:event.clientY });
+  moveStick(event);
+};
+function moveStick(event) {
+  const touch = touches.get(event.pointerId);
+  if (!touch) return;
+  const range = pads.clientWidth*.13;
+  const x = clamp((event.clientX-touch.x)/range,-1,1);
+  const y = clamp((event.clientY-touch.y)/range,-1,1);
+  find('#'+touch.role+' i').style.transform = 'translate('+x*range*.45+'px,'+y*range*.45+'px)';
+  if (touch.role === 'fly') {
+    input.steer = Math.abs(x)<.08 ? 0 : x;
+    input.throttle = Math.abs(y)<.12 ? 0 : -y;
+  } else {
+    input.fire = true;
+    input.x = 200 + x*186;
+    input.y = 230 + y*155;
+  }
+}
+pads.onpointermove = moveStick;
+pads.onlostpointercapture = pads.onpointerup = event => {
+  const touch = touches.get(event.pointerId);
+  if (!touch) return;
+  touches.delete(event.pointerId);
+  find('#'+touch.role+' i').style.transform = '';
+  if (touch.role === 'fly') input.steer = input.throttle = 0;
+  else Object.assign(input,{fire:false,x:200,y:230});
+};
+pads.onpointercancel = interrupt;
+
+function aimMouse(event) {
+  if (!playing() || event.pointerType !== 'mouse') return;
+  const rect = canvas.getBoundingClientRect();
+  input.x = clamp((event.clientX-rect.left)*400/rect.width,14,386);
+  input.y = clamp((event.clientY-rect.top)*680/rect.height,75,385);
+}
+canvas.onpointermove = aimMouse;
+canvas.onpointerdown = event => {
+  if (playing() && event.pointerType === 'mouse' && event.button === 0) {
+    canvas.setPointerCapture(event.pointerId);
+    aimMouse(event);
+    input.fire = true;
+  }
+};
+canvas.onlostpointercapture = canvas.onpointerup = () => input.fire = false;
+
+function syncFull() {
+  full.hidden = !document.fullscreenEnabled;
+  full.ariaLabel = document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen';
+  full.querySelector('path').setAttribute('d',document.fullscreenElement
+    ? 'M9 3V9H3 M15 3V9H21 M9 21V15H3 M15 21V15H21'
+    : 'M3 9V3H9 M15 3H21V9 M3 15V21H9 M15 21H21V15');
+}
+document.onfullscreenchange = syncFull;
+full.onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch { full.hidden = true; }
+};
+syncFull();
+layout();
+menu('ready');
+
+let last = performance.now();
+let pending = 0;
+const dt = 1/120;
+function frame(now) {
+  // Cap catch-up work after stalls so a slow frame cannot jump past an encounter.
+  pending += Math.min(.08,(now-last)/1000);
+  last = now;
+  while (pending >= dt && playing()) {
+    previous = {...ship};
+    const steer = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
+    const throttle = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
+    step(ship,{...input, steer:steer || input.steer, throttle:throttle || input.throttle},dt);
+    pending -= dt;
+    if (ship.z >= finish) menu('done');
+  }
+  if (!playing()) pending = 0;
+  const view = {...ship};
+  if (playing()) for (const key of ['x','z','bank']) view[key] = lerp(previous[key],ship[key],pending/dt);
+  draw(canvas,view,input,playing());
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
