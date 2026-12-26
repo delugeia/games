@@ -1,4 +1,4 @@
-import { gate, drone, finish, project } from './flight.js';
+import { gates, finish, project, visible, score, lerp } from './flight.js';
 
 const colors = ['#ff527b','#ff984c','#ffe969','#4dffc0','#54cffb','#b481ff'];
 const tau = Math.PI*2;
@@ -73,7 +73,7 @@ function scenery(ship) {
     const edge = project(ship,{x,y:-4,z:ship.z-7});
     line('#776bff6e',1,[200,230],[edge.x,edge.y]);
   }
-  for(let z=0;z<360;z+=6) {
+  for(let z=Math.floor(ship.z/6)*6;z<ship.z+360;z+=6) {
     if(z<ship.z-6) continue;
     const row = project(ship,{x:0,y:-4,z});
     line('#8577ff80',Math.min(2,row.scale*.1),[0,row.y],[400,row.y]);
@@ -85,14 +85,24 @@ function scenery(ship) {
 }
 
 function ring(ship) {
-  if(ship.z>=gate.z) return;
+  const gate = gates[ship.next];
+  if (!gate) return;
   const {x,y,scale} = project(ship,gate);
   const radius = gate.radius*scale;
   ctx.shadowColor = '#59ffff';
   ctx.shadowBlur = 13;
-  circle(x,y,radius,'#fff',4);
+  if (gate.type==='shield') {
+    for(let i=0;i<12;i++) circle(x,y,radius,'#55ffff',6,i*tau/12,(i+.82)*tau/12);
+    polygon('#63ffff',[x-10,y-9],[x+10,y-9],[x+8,y+4],[x,y+12],[x-8,y+4]);
+    line('#153769',3,[x-5,y],[x+5,y]);
+    line('#153769',3,[x,y-5],[x,y+5]);
+  } else if (gate.type==='power') {
+    circle(x,y,radius,'#ffb634',4);
+    circle(x,y,radius+7,'#ffe997',2);
+    polygon('#ffe665',[x+2,y-12],[x-9,y+2],[x,y+2],[x-3,y+13],[x+10,y-3],[x+3,y-3]);
+  } else circle(x,y,radius,'#fff',4);
   ctx.shadowBlur = 0;
-  for(let i=0;i<24;i++) circle(x,y,radius+5,colors[i%6],4,i*tau/24,(i+.72)*tau/24);
+  if(gate.type==="standard") for(let i=0;i<24;i++) circle(x,y,radius+5,colors[i%6],4,i*tau/24,(i+.72)*tau/24);
   // The triangle stays on the ship's line. It turns green inside the opening.
   const safe = Math.abs(ship.x-gate.x)<=gate.radius-1.7;
   const bottom = y+radius+12;
@@ -101,11 +111,13 @@ function ring(ship) {
   if(x+radius<0 || x-radius>400) label(x<0?'◀':'▶',x<0?16:384,y,24);
 }
 
-function enemy(ship) {
+function enemy(ship,drone) {
   const {x,y,scale} = project(ship,drone);
-  if(ship.destroyed) {
-    if(ship.flash) circle(x,y,42-ship.flash*80,'#ffe692',ship.flash*10);
-    return;
+  const distance = drone.z-ship.z;
+  if (!drone.fired && distance<=drone.warning) {
+    const charge = (drone.warning-distance)/(drone.warning-30);
+    circle(x,y,29,'#ffbb62',3,-Math.PI/2,tau*charge-Math.PI/2);
+    label('!',x,y-34,24,'#fff264');
   }
   ctx.save();
   ctx.translate(x,y);
@@ -125,6 +137,7 @@ function starship(ship) {
   ctx.save();
   ctx.translate(200,400);
   ctx.rotate(ship.bank*.43);
+  if (ship.protection) circle(0,0,64,'#ff6695',4);
   for(const side of [-1,1]) {
     ctx.save();
     ctx.scale(side,1);
@@ -152,7 +165,10 @@ function starship(ship) {
 }
 
 function sight(ship,input) {
-  if(ship.shot>.065) line('#fff59a',2,[200,376],[ship.tracer.x,ship.tracer.y]);
+  if(ship.shot>.065) for (const beam of ship.tracers) {
+    line(beam.offset ? '#ffbf46':'#fff59a',2,[200+beam.offset,376],[beam.x,beam.y]);
+  }
+  if(ship.twin>0) label('TWIN '+Math.ceil(ship.twin)+'s',Math.min(357,Math.max(43,input.x)),input.y+35,15,'#ffe489');
   const {x,y} = input;
   ctx.shadowColor = '#1a0321';
   ctx.shadowBlur = 4;
@@ -165,6 +181,48 @@ function sight(ship,input) {
   ctx.shadowBlur = 0;
 }
 
+function combat(ship) {
+  for (const target of ship.targets) if (visible(ship,target)) enemy(ship,target);
+  for (const burst of ship.bursts) {
+    circle(burst.x,burst.y,45-burst.life*82,'#ffe692',burst.life*10);
+    label('+150',burst.x,burst.y-26,15);
+  }
+  for (const bolt of ship.bolts) {
+    const t = bolt.age/1.25;
+    const point = project(ship,{
+      x:lerp(bolt.from.x,bolt.lane,t), y:lerp(bolt.from.y,0,t),
+      z:lerp(bolt.from.z,ship.z,t)
+    });
+    const {x,y} = point;
+    ctx.shadowColor = '#ff233b';
+    ctx.shadowBlur = 16;
+    polygon('#ff2048',[x,y-20],[x+10,y],[x,y+15],[x-10,y]);
+    circle(x,y,5,'white');
+    ctx.shadowBlur = 0;
+    const impact = project(ship,{x:bolt.lane,y:0,z:ship.z});
+    line('#ff5c7b',4,[impact.x-34,440],[impact.x+34,440]);
+  }
+}
+
+function signals(ship) {
+  label(ship.time.toFixed(1)+' s',200,65,15);
+  for (let i=0;i<3;i++) {
+    const x = 16+i*25;
+    polygon(i<ship.shields?'#50ffe0':'#553756',[x,55],[x+21,55],[x+18,65],[x-3,65]);
+  }
+  const charging = ship.targets.some(t => visible(ship,t) && !t.fired && t.z-ship.z<=t.warning);
+  const warning = ship.bolts.length ? 'DODGE!' : charging ? 'ENEMY LOCKING' :
+    ship.protection ? 'SHIELD HIT' : ship.next===gates.length ? 'FINISH AHEAD' : '';
+  if (!ship.shields) label('NO SHIELD',55,87,15,'#ff8e9a');
+  if (warning) label(warning,200,102,19,'#ffb58f');
+  if (ship.pulse) {
+    ctx.globalAlpha = Math.min(1,ship.pulse*3);
+    label(ship.notice,200,132,17,ship.notice==='MISSED'?'#ccc4de':'#76ffdf');
+    ctx.globalAlpha = 1;
+  }
+  if (ship.countdown) label(Math.ceil(ship.countdown),200,175,62);
+}
+
 export function draw(canvas,ship,input,active) {
   const width = Math.round(canvas.clientWidth*Math.min(2,devicePixelRatio));
   if(canvas.width!==width) {
@@ -174,8 +232,8 @@ export function draw(canvas,ship,input,active) {
   ctx = canvas.getContext('2d');
   ctx.setTransform(width/400,0,0,width/400,0,0);
   scenery(ship);
-  enemy(ship);
   ring(ship);
+  combat(ship);
   starship(ship);
   if(active) sight(ship,input);
   ctx.fillStyle = '#08092399';
@@ -183,12 +241,11 @@ export function draw(canvas,ship,input,active) {
   line('#8273df66',1,[0,474],[400,474]);
   line('#8273df66',1,[200,500],[200,650]);
   label('SCORE',16,19,13,'#c9bcff','left');
-  label(String((ship.passed?100:0)+(ship.destroyed?150:0)).padStart(4,'0'),16,43,22,'white','left');
+  label(String(score(ship).total).padStart(4,'0'),16,43,22,'white','left');
   label('FIRST LIGHT',200,25,16);
   line('#56457c',5,[122,40],[278,40]);
   line('#62ffdc',5,[122,40],[122+156*ship.z/finish,40]);
   label('SPEED',384,19,13,'#c9bcff','right');
   label(ship.speed.toFixed(2)+'×',384,43,22,'#72faff','right');
-  if(active && ship.passed!==null) label(ship.passed?'RING +100':'MISSED',200,90,18);
-  if(ship.flash) label('DRONE +150',200,116,18,'#ffec86');
+  if(active) signals(ship);
 }

@@ -31,3 +31,6 @@ section button { border-radius:99px; padding:0 5cqw; min-height:max(40px,12cqw) 
   #pads { pointer-events:none }
   #pads i { font-size:4cqw; font-weight:bold }
 }
+.report p { font: bold 4.2cqw/1.65 monospace; white-space:pre }
+section { padding-block:3cqw }
+section p { font-size:3.75cqw; line-height:1.35; margin:2cqw auto 3cqw }

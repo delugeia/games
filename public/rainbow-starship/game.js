@@ -1,4 +1,4 @@
-import { launch, step, clamp, finish, lerp } from './flight.js';
+import { launch, step, clamp, finish, lerp, gates, enemies, score, targetTime } from './flight.js';
 import { draw } from './view.js';
 
 const find = selector => document.querySelector(selector);
@@ -35,6 +35,17 @@ function layout() {
   swap.textContent = 'Swap thumbs';
 }
 
+function report() {
+  const points = score(ship);
+  return [
+    'Time  ' + ship.time.toFixed(2) + ' s  /  ' + targetTime + ' s target',
+    'Rings  ' + ship.passed + '/' + gates.length + '    +' + points.rings,
+    'Enemies  ' + ship.kills + '/' + enemies.length + '    +' + points.combat,
+    'Pace    +' + points.pace,
+    'Total    ' + points.total
+  ].join('\n');
+}
+
 function menu(next) {
   resetControls();
   mode = next;
@@ -42,21 +53,20 @@ function menu(next) {
   pause.disabled = !playing();
   swap.hidden = next !== 'settings';
   if (playing()) return;
-  const done = next === 'done';
-  const resume = ship.z > 0 && ship.z < finish;
-  find('h1').textContent = {ready:'Rainbow Starship', paused:'Paused', settings:'Controls', done:'Flight report'}[next];
+  const done = ship.lost || ship.z === finish;
+  panel.classList.toggle('report',done && next === 'done');
+  const resume = ship.countdown < 3 && !done;
+  find('h1').textContent = {ready:'Rainbow Starship', paused:'Paused', settings:'Controls', done:ship.lost ? 'Ship lost' : 'Course clear'}[next];
   const controls = fine.matches && next !== 'settings'
     ? 'A / D steer · W / S change speed\nAim with the mouse. Hold to fire.'
     : (swapped ? 'Left' : 'Right') + ' thumb steers. Slide ↑ faster, ↓ slower.\nDrag the other thumb to aim and fire.';
-  find('p').textContent = done
-    ? (ship.passed ? 'Ring cleared  +100' : 'Ring missed') + '  ·  ' +
-      (ship.destroyed ? 'Drone hit  +150' : 'Drone escaped')
-    : 'Fly through the left ring. Hit the right drone.\n' + controls;
-  start.textContent = resume ? 'Resume' : done ? 'Fly again' : 'Launch';
+  find('p').textContent = next === 'done' ? report()
+    : 'Thread the rings. Shoot or dodge attackers.\nCyan restores a shield. Gold grants twin fire.\n\n' + controls;
+  start.textContent = resume ? 'Resume' : done ? 'Retry' : 'Launch';
 }
 
 start.onclick = () => {
-  if (ship.z === finish) previous = ship = launch();
+  if (ship.lost || ship.z === finish) previous = ship = launch();
   menu('flight');
 };
 pause.onclick = () => menu('paused');
@@ -164,7 +174,7 @@ function frame(now) {
     const throttle = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
     step(ship,{...input, steer:steer || input.steer, throttle:throttle || input.throttle},dt);
     pending -= dt;
-    if (ship.z >= finish) menu('done');
+    if (ship.lost || ship.z >= finish) menu('done');
   }
   if (!playing()) pending = 0;
   const view = {...ship};
