@@ -1,18 +1,30 @@
-import {flight,step,pulse,sectors,clamp} from './flight.js'
+import {flight,step,pulse,sectors,stages,clamp} from './flight.js'
 import {render,radar,objective} from './art.js'
 
 const byId=id=>document.getElementById(id)
 const scene=byId('scene')
 let game=flight(), mode='menu', sound, clock=0
 let prefs={best:0,audio:true,auto:false,reduce:matchMedia('(prefers-reduced-motion: reduce)').matches}
-try { Object.assign(prefs,JSON.parse(localStorage.getItem('storm-relay-v1'))) } catch {}
+function loadPreferences(key) {
+  try { return JSON.parse(localStorage.getItem(key)) } catch { return null }
+}
+// Legacy data must never interfere with an existing v2 score.
+const saved=loadPreferences('storm-relay-v2')
+const settings=saved ?? loadPreferences('storm-relay-v1')
+for(const key of ['audio','auto','reduce']) {
+  if(typeof settings?.[key]==='boolean') prefs[key]=settings[key]
+}
+if(Number.isSafeInteger(saved?.best) && saved.best>0) prefs.best=saved.best
 const digits=n=>String(n).padStart(6,'0')
-function save() {
+function refreshPreferences() {
   byId('best').textContent='BEST '+digits(prefs.best)
   byId('audio').setAttribute('aria-pressed',prefs.audio)
-  try { localStorage.setItem('storm-relay-v1',JSON.stringify(prefs)) } catch {}
 }
-save()
+function save() {
+  refreshPreferences()
+  try { localStorage.setItem('storm-relay-v2',JSON.stringify(prefs)) } catch {}
+}
+refreshPreferences()
 for(const key of ['auto','reduce']) {
   byId(key).checked=prefs[key]
   byId(key).onchange=e=>{prefs[key]=e.target.checked; save()}
@@ -25,7 +37,7 @@ function unlock() {
 }
 function play(name) {
   if (!sound || !prefs.audio) return
-  const tones={fire:[530,135,.07],pop:[145,50,.14],drop:[450,850,.22],
+  const tones={splash:[340,95,.26],critical:[780,390,.18],fire:[530,135,.07],pop:[145,50,.14],drop:[450,850,.22],
     catch:[580,1140,.15],safe:[410,1640,.37],life:[510,2040,.53],
     hit:[190,30,.46],pulse:[900,45,.42],warn:[720,190,.6]}
   const [from,to,length]=tones[name]
@@ -148,6 +160,7 @@ function panel(next,title,text,action) {
   byId('heading').textContent=title
   byId('details').textContent=text
   byId('resume').textContent=action
+  byId('briefing').hidden=next!=='result' || game.result!=='Sector clear'
   byId('resume').focus({preventScroll:true})
   byId('resume').parentElement.scrollTop=0
 }
@@ -156,6 +169,10 @@ function start(level=0) {
   game=flight(level,level?game:{})
   show('play')
   play('drop')
+  if(!level) {
+    game.message='CATCH GOLD PODS AND DELIVER TO TEAL RINGS'
+    game.notice=3
+  }
 }
 function pause() {
   if(mode==='play') panel('paused','Flight paused',sectors[game.level],'Resume')
@@ -168,9 +185,16 @@ function resume() {
 }
 function finish() {
   const next=game.result==='Sector clear'
-  const text=[game.safe+'/6 safe this sector'+(game.safe===6?' · Perfect +1500':''),
-    game.total+' rescued · '+digits(game.score)+' points','Best '+digits(prefs.best)]
-  panel('result',game.result,text.join('\n'),next?'Next · '+sectors[game.level+1]:'Fly again')
+  const text=[game.safe+'/'+game.count+' safe · '+game.pilot.hp+'/5 HP · '+game.lives+' aircraft',
+    ...game.bonuses,'Sector '+(game.score-game.startScore)+' · Total '+game.score,
+    game.total+' rescued · Best '+digits(prefs.best)]
+  if(next) {
+    const incoming=stages[game.level+1]
+    byId('nextName').textContent='Sector '+(game.level+2)+' · '+sectors[game.level+1]
+    byId('nextRule').textContent=incoming.brief
+    byId('nextGoal').textContent='Rescue '+(incoming.times.length-2)+' of '+incoming.times.length+' crew'
+  }
+  panel('result',game.result,text.join('\n'),next?'Begin sector':'Fly again')
 }
 byId('start').onclick=()=>start()
 byId('settings').onclick=()=>panel('options','Settings','','Done')
@@ -192,13 +216,22 @@ function hud() {
   radar(byId('radar'),game,scene.width,prefs.reduce)
   byId('score').textContent=digits(game.score)
   byId('lives').textContent='LIVES '+game.lives
-  byId('crew').textContent=game.safe+'/6 SAFE'
+  const hp=game.pilot.hp
+  byId('health').textContent='HP '+'▰'.repeat(hp)+'▱'.repeat(5-hp)
+  byId('health').setAttribute('aria-label',hp+' of 5 health')
+  byId('health').classList.toggle('critical',hp===1)
+  byId('health').classList.toggle('flash',hp===1 && !prefs.reduce)
+  byId('crew').textContent=game.safe+'/'+game.count+' SAFE'
   byId('cargo').textContent=game.pilot.cargo?'ON BOARD':game.lost+' LOST'
   byId('sector').textContent=(game.level+1)+' · '+sectors[game.level]
   byId('charges').textContent='PULSE '+game.pulses
   const target=objective(game)
   const delay=Math.ceil((game.schedule[0]?.at??game.time)-game.time)
-  byId('hint').textContent=game.pilot.cargo?'Fly to ring':target?.claw?'Shoot claw':target?'Catch capsule':'Drop in '+delay+'s'
+  let hint='Drop in '+delay+'s'
+  if(game.pilot.cargo) hint='Fly to ring'
+  else if(target?.water) hint=(target.winch?'Winching ':'Hover low ')+Math.ceil(target.left)+'s'
+  else if(target) hint=target.claw?'Shoot claw':target.plunging?'Pod falling':'Catch capsule'
+  byId('hint').textContent=game.result?'':hint
 }
 
 // A slanted bitmap wordmark keeps the title crisp without a font download.

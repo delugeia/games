@@ -18,7 +18,7 @@
 </header>
 <main>
   <div id="hud" hidden>
-    <div><b id="score"></b><small id="lives"></small></div>
+    <div><b id="score"></b><small id="health"></small><small id="lives"></small></div>
     <canvas id="radar" width="340" height="36" aria-label="Radar"></canvas>
     <div><b id="crew"></b><small id="cargo"></small></div>
   </div>
@@ -35,10 +35,17 @@
       <div class="panel">
         <h2 id="heading"></h2>
         <p id="details"></p>
+        <div id="briefing" hidden>
+          <strong id="nextName"></strong>
+          <p id="nextRule"></p>
+          <b id="nextGoal"></b>
+        </div>
         <div id="guide" hidden>
-          <p>Catch gold capsules and fly through a teal ring. Rescue at least 4 of 6 in each of 5 sectors. Shoot claws to free stolen crew. Red rings are offline.</p>
+          <p>Catch gold pods and fly through a teal ring. Save 4 of 6 in sector one. Three losses end the run. Shoot claws to free stolen crew.</p>
+          <p>Hover low above a sinking pod for one second before its 10 seconds run out. A destroyed aircraft drops its cargo into the sea.</p>
+          <p>Each aircraft has 5 HP. Collisions cost 1, missiles 2 and mines 3. Deliveries repair 1 HP. Earn an extra aircraft at 20,000 points.</p>
           <p>Steer with arrows or WASD. Hold Space to fire. Shift stuns nearby drones and clears shots. P or Esc pauses.</p>
-          <p>On touchscreens, drag the left stick and hold Fire. Tap Pulse twice per sector, once per charge.</p>
+          <p>On touchscreens, drag the left stick and hold Fire. Tap Pulse to use one of two charges per sector.</p>
         </div>
         <div id="options" hidden>
           <label><input type="checkbox" id="auto"> Continuous fire</label>

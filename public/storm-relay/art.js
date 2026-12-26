@@ -38,7 +38,7 @@ function landscape() {
   let seed=243
   const random=()=> (seed=seed*16807%2147483647)/2147483647
   gradient(0,295,['#060d2c','#152263','#433c93','#a161b0','#ff956c'])
-  for(let i=0;i<440;i++) {
+  for(let i=0;i<660;i++) {
     const x=random()*800,y=random()*212
     box(x,y,1,1,i%3?'#aaa6d3':'#ffffff')
     if(i%21===0) {
@@ -110,6 +110,8 @@ const claw=sprite([
 ])
 const jet=sprite(['     rr     rr','    drd    drd','   drrdkkkrrd','  prrryyrrrrdk','prrrrrrrrrrrrrrrrk','  dddkkookkkddd','   rr       rr'])
 const layerShip=sprite(['   y     y','  rrrrrrrrr',' prrdkkkdrro','orrdkkykkdrro',' drddkkkddrd','  ddddddddd','   k  o  k'])
+const hunter=sprite(['v         v','pv       vp',' rrkkkkkrr','  vryyyrv','   krrrk','  prrorrp',' rr  r  rr','r    r    r'])
+const heavy=sprite(['  ss        ss',' sbbssssssssbbs','sbrroooooooorrbs','krddkyyyyyykddrk',' srddkkkkkkddrs','  sbbrrrrrrbbs','  orr      rro','   o        o'])
 const capsule=sprite(['  wwyy',' yyyyyy','kykkkkok','kykcckok','kykkkkok','kyyyyyok','kyyoyyok','kyyyyyok',' koooook','  kkkk'])
 function draw(image,x,y,scale=1,dir=1) {
   ctx.save()
@@ -176,20 +178,46 @@ export function render(canvas,g,t,menu,reduced) {
     aircraft(w/2,161+Math.sin(t*3)*3,t,3,1)
     return
   }
+  if(g.level>=2) {
+    box(0,0,w,294,g.level===4?'#21083550':'#12144430')
+    const drift=reduced?0:t
+    for(let i=0;i<(g.level-1)*32;i++) {
+      const x=(i*179+drift*90)%w, y=(i*71+drift*235)%294
+      box(x,y,1,4,'#cde8ff55')
+      box(x+1,y+4,1,3,'#cde8ff55')
+    }
+  }
   for(const s of g.stations) station(sx(s.x),s,t)
   for(const e of g.enemies) {
     const x=sx(e.x)
-    if(e.type==='jet' && e.aim && !e.stun) {
+    if(e.aim && !e.stun) {
       for(let i=12;i<440;i+=9) box(x+i*e.aim,e.y,4,1,red)
     }
-    draw({jet,claw,layer:layerShip}[e.type],x,e.y)
+    draw({jet,claw,hunter,heavy,layer:layerShip}[e.type],x,e.y,e.type==='heavy'?1.5:1)
+    if(e.type==='heavy') for(let i=0;i<e.hp;i++) box(x-7+i*5,e.y-11,4,2,gold)
     if(e.stun>0) label('✦',x,e.y-8,cyan)
   }
   for(const c of g.pods) {
     const x=sx(c.x)
+    if(c.water) {
+      draw(capsule,x,c.y)
+      box(x-7,292,14,3,cyan)
+      disk(x,289,2,Math.sin(t*8)>0?white:gold)
+      label(Math.ceil(c.left)+'s',x,285,c.left<=3?'#ff9784':gold,11)
+      if(c.winch) {
+        ctx.strokeStyle=white
+        ctx.beginPath()
+        ctx.moveTo(w/2,p.y+6)
+        ctx.lineTo(x,c.y)
+        ctx.stroke()
+        box(x-16,297,32,4,ink)
+        box(x-16,297,32*c.winch,4,cyan)
+      }
+      continue
+    }
     if(c!==p.cargo) {
       disk(x,c.y,10,gold+'38')
-      if(!c.claw) label(c.chute?'⌒':'◆',x,c.y-11,gold,12)
+      if(!c.claw && !c.plunging) label('◆',x,c.y-11,gold,12)
     }
     draw(capsule,x,c.y,c===p.cargo?1:1.5)
   }
@@ -197,12 +225,21 @@ export function render(canvas,g,t,menu,reduced) {
     const x=sx(s.x)
     if(s.friendly) box(x-6,s.y,12,2,cyan)
     else {
+      if(!s.mine) {
+        const dir=Math.sign(s.vx)
+        for(let i=1;i<6;i++) box(x-i*dir*3,s.y-1,3,3,i<3?gold:'#ff723e88')
+        box(x-4,s.y-2,9,5,red)
+      }
       disk(x,s.y,s.mine?6:3,red)
       disk(x,s.y,2,white)
       if(s.mine) label('×',x,s.y+4,ink,13)
     }
   }
   if(!p.dead) {
+    if(p.hp<=2) for(let i=0;i<6;i++) {
+      const age=(i/6+t*1.4)%1
+      disk(w/2-p.dir*(14+age*41),p.y-12*age+Math.sin(i*7)*3,2+Math.floor(age*4),i%2?'#9da1acaa':'#343553cc')
+    }
     aircraft(w/2,p.y,t,1,p.dir)
     if(p.shield) disk(w/2,p.y,21,'#5bffef55')
   }
@@ -213,7 +250,14 @@ export function render(canvas,g,t,menu,reduced) {
       ctx.arc(sx(f.x),f.y,reduced?205:380*f.age,0,7)
       ctx.stroke()
     } else {
-      for(let i=0;i<15;i++) {
+      if(f.type==='splash') {
+        for(let i=-6;i<=6;i++) {
+          const a=reduced?.2:f.age
+          box(sx(f.x)+i*a*10,f.y-Math.sin(a*6)*(15-Math.abs(i)*1.7),2,3,i%2?white:cyan)
+        }
+        continue
+      }
+      for(let i=0;i<(f.type==='spark'?4:15);i++) {
         const r=reduced?10:f.age*(30+i*5)
         box(sx(f.x)+r*Math.sin(i*13),f.y+r*Math.cos(i*13),3,3,i%2?gold:red)
       }
@@ -221,12 +265,12 @@ export function render(canvas,g,t,menu,reduced) {
   }
   const target=objective(g)
   if(target) {
-    const x=sx(target.x), y=target.y
+    const x=sx(target.x), y=target.water?285:target.y
     const color=p.cargo?cyan:gold
     if(x<17 || x>w-17) label(x<17?'◀':'▶',clamp(x,12,w-12),y,color,17)
-    else if(!p.dead) label(p.cargo?'DOCK':target.claw?'FIRE':'CATCH',x,Math.max(11,y-24),color,9)
+    else if(!p.dead && !target.water && !target.plunging) label(p.cargo?'DOCK':target.claw?'FIRE':'CATCH',x,Math.max(11,y-24),color,9)
   }
-  if(g.notice>0) label(g.message,w/2,312,gold,12)
+  if(g.notice>0) label(g.message,w/2,g.pods.some(c=>c.water)?17:312,gold,12)
   else if(!g.level && g.time<3) label('FLY TO THE GOLD CAPSULE',w/2,312,gold,11)
 }
 export function objective(g) {
@@ -241,12 +285,15 @@ export function radar(canvas,g,view,reduced) {
   ctx.clearRect(0,0,w,36)
   box(w/2-view*w/width/2,0,view*w/width,36,'#72eaff25')
   for(const s of g.stations) box(xOf(s.x)-5,30,10,4,s.off?red:s.warn?gold:cyan)
-  for(const e of g.enemies) box(xOf(e.x)-2,e.y/10,5,5,red)
+  for(const e of g.enemies) {
+    const glyph={claw:'∨',jet:'›',heavy:'H',layer:'×',hunter:'▲'}[e.type]
+    label(glyph,xOf(e.x),e.y/10+6,e.stun?cyan:e.type==='hunter'?'#ff95fa':'#ff7586',13)
+  }
   const next=g.schedule[0]
   if(next && next.at-g.time<3) {
     const radius=reduced?5:5+Math.round(2*Math.sin(g.time*9))
     box(xOf(next.x)-radius,1,2*radius,radius,gold)
   }
-  for(const c of g.pods) if(c!==g.pilot.cargo) label('◆',xOf(c.x),c.y/10+4,gold,13)
+  for(const c of g.pods) if(c!==g.pilot.cargo) label(c.water?'!':'◆',xOf(c.x),c.water?33:c.y/10+4,gold,13)
   box(w/2-4,g.pilot.y/10,8,4,white)
 }

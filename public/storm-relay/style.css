@@ -27,6 +27,14 @@ footer { min-height:50px; justify-content:center; font-weight:normal; color:#adb
 #hud>div { width:29%; white-space:nowrap }
 #hud>div:last-child { text-align:right }
 small { display:block; color:#ffda74 }
+#health { color:#50ffdb; line-height:1; font-family:monospace; font-size:max(10px,.8em) }
+#health.critical { color:#ff827c }
+#health.flash { animation:alert 1s steps(2) infinite }
+@keyframes alert { 50% { color:white } }
+#briefing { border-block:1px solid #415387; padding:.7em; margin-bottom:8px; background:#151e46 }
+#nextName { color:#ffd458; text-transform:uppercase; letter-spacing:.07em }
+#nextRule { font-weight:normal; margin:.4em 0 }
+#nextGoal { color:#50ffdb }
 #radar { width:41%; max-width:460px; background:#060d27; border:1px solid #596895; height:32px }
 #hint { color:#ffd765; text-align:center }
 #charges { color:#50ffdb }
@@ -50,7 +58,8 @@ input { width:20px; height:20px; accent-color:#50ffdb }
 @media (any-pointer:coarse), (max-width:740px) {
   #controls:not([hidden]) { display:block }
   footer { display:none }
-  body.playing { touch-action:none }
+  body.playing #scene { touch-action:none }
+  .panel { touch-action:pan-y; overscroll-behavior:contain }
 }
 @media(max-width:740px) {
   main { width:100% }
@@ -75,7 +84,7 @@ input { width:20px; height:20px; accent-color:#50ffdb }
 @media(max-height:520px) and (orientation:landscape) {
   header { min-height:48px }
   main { width:min(100%,calc((100dvh - 60px)*2)) }
-  .playing main { width:min(100%,calc((100dvh - 128px - env(safe-area-inset-bottom) - env(safe-area-inset-top))*2)) }
+  .playing main { width:min(100%,calc((100dvh - 136px - env(safe-area-inset-bottom) - env(safe-area-inset-top))*2)) }
   #controls { position:fixed; inset:auto 0 0; height:140px; pointer-events:none }
   #controls>* { pointer-events:auto }
   #stick { left:18% }
