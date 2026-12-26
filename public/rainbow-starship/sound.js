@@ -1,5 +1,3 @@
-
-
 let audio;
 let output;
 
@@ -49,6 +47,9 @@ export function playEvents(before,ship) {
     const pitch = ship.countdown ? 440 : 880;
     tone(pitch,pitch,.2,.34);
   }
+  if (ship.warning && !before.warning) chime([392,294,196]);
+  if (ship.beam && !before.beam) tone(165,42,1.4,.42,0,'sawtooth');
+  if (ship.shards && !before.shards) chime([1318,987,1661]);
   if (!before.flareWarning && ship.flareWarning) chime([660,440,660]);
   if (ship.shot>before.shot && ship.plasma) tone(350,1100,.16,.27,0,'triangle');
   else if (ship.shot>before.shot) tone(ship.twin ? 1250 : 940,215,.095,.105,0,'triangle');

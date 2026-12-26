@@ -1,7 +1,8 @@
+import { splitSpectrum } from './platform.js';
 import { launch, step, clamp, lerp, firstLight, score } from './flight.js';
 import { solarFlare } from './solar.js';
 import { aurora } from './aurora.js';
-import { initialCode, normalize, newCode, selectCode, best } from './challenge.js';
+import { initialChallenge, normalize, newCode, selectCode, best } from './challenge.js';
 import { draw } from './view.js';
 
 import { enableSound, playEvents } from './sound.js';
@@ -49,12 +50,19 @@ const fresh = find('#fresh');
 const copy = find('#copy');
 const entry = find('#code');
 const note = find('#note');
-let code = initialCode();
-if (location.hash && !normalize(location.hash.slice(1))) {
-  note.textContent = 'Invalid link code. Using '+code+'.';
-}
-selectCode(code);
-let ship = launch();
+const selector = find('#difficulty');
+let {code,difficulty,invalid} = initialChallenge();
+if (invalid) note.textContent = 'Invalid link. Using '+code+'.';
+selectCode(code,difficulty);
+let started = false;
+let ship = launch(firstLight,0,difficulty);
+selector.onchange = () => {
+  if (started) return;
+  difficulty = selector.value;
+  selectCode(code,difficulty);
+  previous = ship = launch(firstLight,0,difficulty);
+  menu('settings');
+};
 let previous = ship;
 let mode = 'ready';
 const keys = new Set();
@@ -83,10 +91,19 @@ function report() {
     'Rings  ' + ship.passed + '/' + ship.course.gates.length + '    +' + points.rings,
     'Enemies  ' + ship.kills + '/' + ship.course.enemies.length + '    +' + points.combat,
     'Pace    +' + points.pace,
+    ...(ship.course.platform ? ['Hits taken  '+ship.damageTaken] : []),
     ...(ship.course.solar ? ['Hits taken  '+ship.damageTaken,'Perfect Level    +'+points.perfect] : []),
+    difficulty+'  '+points.base+' × '+ship.rules.points,
     ship.course===firstLight ? 'Total    '+points.total :
+      ship.course.platform ? 'Course  '+points.total+'    Run  '+(ship.carry+points.total) :
       'Intercepted  '+ship.intercepted+'\nCourse  '+points.total+'    Run  '+(ship.carry+points.total)
   ].join('\n');
+}
+
+function bestLabel(chosen) {
+  const full = best(chosen,difficulty);
+  const prior = best(chosen,difficulty,0,true);
+  return full ? 'Best run '+full : prior ? 'Best L1–3 '+prior : 'Best run –';
 }
 
 function menu(next) {
@@ -94,19 +111,22 @@ function menu(next) {
   mode = next;
   panel.hidden = playing();
   pause.disabled = !playing();
+  selector.value = difficulty;
+  find('#difficultyRow').hidden = next!=='settings';
+  selector.disabled = started;
   options.hidden = next !== 'settings';
   if (!options.hidden) updateOptions();
   if (playing()) return;
   const done = ship.lost || ship.z === ship.finish;
   const first = ship.course===firstLight;
   const results = next==='done';
-  const complete = ship.course.solar && !ship.lost && ship.z===ship.finish;
+  const complete = ship.course.platform && !ship.lost && ship.z===ship.finish;
   const ready = next==='ready' && first;
-  const record = best(code,complete ? ship.carry+score(ship).total : 0);
-  find('small').textContent = (first ? '01' : ship.course.solar ? '03' : '02')+' / '+ship.course.name.toUpperCase();
+  const record = best(code,difficulty,complete ? ship.carry+score(ship).total : 0);
+  find('small').textContent = (first ? '01' : ship.course.platform ? '04' : ship.course.solar ? '03' : '02')+' / '+ship.course.name.toUpperCase()+' · '+difficulty;
   find('#challenge').hidden = !ready;
   if (ready && entry.value!==code) entry.value = code;
-  find('#best').textContent = 'Best run '+(record || '–');
+  find('#best').textContent = bestLabel(code);
   retry.hidden = !results || (first && ship.lost);
   fresh.hidden = !ready && !results;
   copy.hidden = !ready && !results;
@@ -119,18 +139,20 @@ function menu(next) {
     ? 'A / D steer · W / S change speed\nAim with the mouse. Hold to fire.'
     : (swapped ? 'Left' : 'Right') + ' thumb steers. Slide ↑ faster, ↓ slower.\nDrag the other thumb to aim and fire.';
   find('p').textContent = next === 'done' ? report()
-    : ship.course.solar ? 'Bank through drifting rings. Armor takes 3 hits.\nShoot both missiles. Watch for flares.\nPurple grants 8s of piercing plasma.\n\nPerfect Level +1,000 · All rings and kills, no hits.'
+    : ship.course.platform ? 'Shatter pink fields with 3 hits or 1 plasma shot.\nDodge red sniper lasers to save 2 shields.\nWhen the cannon charges, leave the center.\nCross to the next side between blasts.'
+    : ship.course.solar ? 'Bank through drifting rings. Armor takes 3 hits.\nShoot both missiles. Watch for flares.\nPurple grants '+(8*ship.rules.duration)+'s of piercing plasma.\n\nPerfect Level +1,000 · All rings and kills, no hits.'
     : !first ? 'Purple ships fire on arrival.\nShoot the orange missiles before impact.\nSteering alone won’t shake them.\n\n'+controls
     : 'Aim on all sides. Dodge red bolts.\nCyan restores a shield. Gold grants twin fire.\n\n' + controls;
   start.textContent = resume ? 'Resume' : !done ? 'Launch'
     : ship.lost || complete ? (first ? 'Retry run' : 'Replay '+ship.course.name)
-    : first ? 'Next · Aurora Drift' : 'Next · Solar Flare';
+    : first ? 'Next · Aurora Drift' : ship.course.solar ? 'Next · Split Spectrum' : 'Next · Solar Flare';
   find('#again').hidden = !results || first || ship.lost || complete;
 }
 
 function resetRun(nextCode) {
-  code = selectCode(nextCode);
-  previous = ship = launch();
+  started = false;
+  code = selectCode(nextCode,difficulty);
+  previous = ship = launch(firstLight,0,difficulty);
   note.textContent = '';
   menu('ready');
 }
@@ -154,19 +176,19 @@ entry.oninput = () => {
   note.textContent = '';
   find('#share').hidden = true;
   const chosen = normalize(entry.value);
-  find('#best').textContent = chosen ? 'Best run '+(best(chosen) || '–') : '';
+  find('#best').textContent = chosen ? bestLabel(chosen) : '';
 };
 fresh.onclick = () => resetRun(newCode(code));
 retry.onclick = () => resetRun(code);
 find('#again').onclick = () => {
-  previous = ship = launch(ship.course,ship.carry);
+  previous = ship = launch(ship.course,ship.carry,difficulty);
   menu('ready');
 };
 copy.onclick = async () => {
   if (!applyEntry()) return;
-  const complete = ship.course.solar && !ship.lost && ship.z===ship.finish;
+  const complete = ship.course.platform && !ship.lost && ship.z===ship.finish;
   const result = mode==='done' ? ' · '+(complete ? 'Score ' : 'Partial ')+(ship.carry+score(ship).total) : '';
-  const message = 'Rainbow Starship '+code+result+' '+location.href;
+  const message = 'Rainbow Starship '+code+' · '+difficulty+result+' '+location.href;
   try {
     await navigator.clipboard.writeText(message);
     note.textContent = 'Copied '+code;
@@ -179,14 +201,15 @@ copy.onclick = async () => {
 };
 start.onclick = () => {
   if (!applyEntry()) return;
+  started = true;
   enableSound(audible);
-  if (!ship.course.solar && ship.z===ship.finish && !ship.lost) {
-    const next = ship.course===firstLight ? aurora(code) : solarFlare(code);
-    previous = ship = launch(next,ship.carry+score(ship).total);
+  if (!ship.course.platform && ship.z===ship.finish && !ship.lost) {
+    const next = ship.course===firstLight ? aurora(code) : ship.course.solar ? splitSpectrum(code) : solarFlare(code);
+    previous = ship = launch(next,ship.carry+score(ship).total,difficulty);
     menu('ready');
     return;
   }
-  if (ship.lost || ship.z===ship.finish) previous = ship = launch(ship.course,ship.carry);
+  if (ship.lost || ship.z===ship.finish) previous = ship = launch(ship.course,ship.carry,difficulty);
   menu('flight');
 };
 pause.onclick = () => menu('paused');

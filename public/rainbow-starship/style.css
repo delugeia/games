@@ -42,3 +42,7 @@ input { user-select:text; background:#151538; border:1px solid #7669a4; color:wh
 #code { width:34cqw; margin:0 2cqw; text-align:center; text-transform:uppercase }
 .report p { line-height:1.4 }
 section { max-height:91%; overflow:auto }
+#difficultyRow:not([hidden]) { display:block; margin:3cqw 0 }
+#difficulty { font:inherit; color:white; background:#261955; border:1px solid #a897f4; padding:2cqw; border-radius:2cqw; min-height:44px }
+#difficulty:disabled { opacity:.75 }
+section small { letter-spacing:.12em }

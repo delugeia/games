@@ -1,3 +1,4 @@
+import { modes } from './difficulty.js';
 const prefix = 'rainbow-starship.v1.';
 const memory = new Map();
 
@@ -23,18 +24,29 @@ export function newCode(previous) {
   return 'RS1-'+seed.toString(36).toUpperCase().padStart(6,'0');
 }
 
-export function selectCode(code) {
+export function selectCode(code,difficulty) {
   save('active',code);
-  history.replaceState(null,'','#'+code);
+  save('difficulty',difficulty);
+  history.replaceState(null,'','#'+code+'/'+difficulty.toLowerCase());
   return code;
 }
 
-export function initialCode() {
-  return normalize(location.hash.slice(1)) || normalize(read('active')) || newCode();
+export function initialChallenge() {
+  const parts = location.hash.slice(1).split('/');
+  const code = normalize(parts[0]);
+  // Original links lacked a suffix and were played with today's Hard rules.
+  const chosen = parts.length===1 ? 'hard' : parts[1].toLowerCase();
+  const difficulty = Object.keys(modes).find(name=>name.toLowerCase()===chosen);
+  if (code && difficulty && parts.length<=2) return {code,difficulty};
+  const saved = read('difficulty');
+  return {code:normalize(read('active')) || newCode(),
+    difficulty:Object.hasOwn(modes,saved) ? saved : 'Standard',invalid:!!location.hash};
 }
 
-export function best(code,total=0) {
-  const old = Number(read('best.three.'+code)) || 0;
-  if (total>old) save('best.three.'+code,total);
+export function best(code,difficulty,total=0,three=false) {
+  const key = three ? 'best.three.'+(difficulty==='Hard' ? '' : difficulty+'.')+code
+    : 'best.four.'+difficulty+'.'+code;
+  const old = Number(read(key)) || 0;
+  if (total>old) save(key,total);
   return Math.max(old,total);
 }

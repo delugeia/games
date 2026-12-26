@@ -1,4 +1,5 @@
-import { hullRadius, missilePoint, flightTime, charge, gateAt, clearance, project, visible, score, lerp } from './flight.js';
+import { orbit, platform, field, fragments } from './orbital.js';
+import { hullRadius, missilePoint, charge, gateAt, clearance, project, visible, score, lerp } from './flight.js';
 
 const colors = ['#ff527b','#ff984c','#ffe969','#4dffc0','#54cffb','#b481ff'];
 const tau = Math.PI*2;
@@ -215,7 +216,8 @@ function glare(ship) {
 }
 
 function space(ship) {
-  if (ship.course.solar) solarSky(ship);
+  if (ship.course.platform) orbit(ctx,ship);
+  else if (ship.course.solar) solarSky(ship);
   else {
     sky ??= makeSky();
     ctx.drawImage(sky,-25-ship.x*.6,0,450,680);
@@ -236,7 +238,7 @@ function space(ship) {
 
 function upcomingRings(ship) {
   for (let offset=2;offset>=1;offset--) {
-    const gate = gateAt(ship.course.gates[ship.next+offset],ship.time);
+    const gate = gateAt(ship.gates[ship.next+offset],ship.time);
     if (!gate) continue;
     const {x,y,scale} = project(ship,gate);
     ctx.globalAlpha = offset===1 ? .68 : .4;
@@ -382,7 +384,7 @@ function splash(burst) {
 }
 
 function ring(ship) {
-  const gate = gateAt(ship.course.gates[ship.next],ship.time);
+  const gate = gateAt(ship.gates[ship.next],ship.time);
   if (!gate) return;
   const {x,y,scale} = project(ship,gate);
   const radius = gate.radius*scale;
@@ -398,10 +400,11 @@ function ring(ship) {
     circle(x,y,radius+7,'#ffe997',2);
   } else circle(x,y,radius,'#fff',4);
   ctx.shadowBlur = 0;
+  if (gate.field) field(ctx,x,y,radius,gate.field);
   if (gate.type!=="standard") pickup(ship,gate,x,y,radius);
   if(gate.type==="standard") for(let i=0;i<24;i++) circle(x,y,radius+5,colors[i%6],4,i*tau/24,(i+.72)*tau/24);
   // The triangle stays on the ship's line. It turns green inside the opening.
-  const safe = Math.abs(ship.x-gate.x)<=clearance(gate);
+  const safe = !gate.field && Math.abs(ship.x-gate.x)<=clearance(gate);
   const bottom = y+radius+12;
   line('#ffffff99',2,[x-radius,bottom],[x+radius,bottom]);
   if (ship.course.solar) {
@@ -416,6 +419,10 @@ function ring(ship) {
 function enemy(ship,drone) {
   const {x,y,scale} = project(ship,drone);
   const progress = charge(ship,drone);
+  if (drone.sniper && progress>0) {
+    const lane = drone.lane ?? ship.x;
+    line('#ff263e',1.5,[x,y],[200+(lane-ship.x)*20,400]);
+  }
   if (progress>0) {
     circle(x,y,29,'#ffbb62',3,-Math.PI/2,tau*progress-Math.PI/2);
     label('!',x,y<182 ? y+47 : y-34,24,'#fff264');
@@ -424,6 +431,13 @@ function enemy(ship,drone) {
   ctx.translate(x,y);
   const size = hullRadius(scale)/15;
   ctx.scale(size,size);
+  if (drone.sniper) {
+    polygon('#ffa5a8',[-14,-8],[0,-3],[14,-8],[0,12]);
+    polygon('#fd193e',[-4,-10],[4,-10],[2,13],[-2,13]);
+    circle(0,-1,3,'white');
+    ctx.restore();
+    return;
+  }
   if (drone.armored) {
     polygon(drone.hitUntil>ship.time?'white':'#bfe5ff',[-22,-10],[0,-18],[22,-10],[17,9],[0,18],[-17,9]);
     for (let i=0;i<3;i++) line(i<drone.hp?'#78ffff':'#452659',4,[i*9-12,20],[i*9-5,20]);
@@ -535,12 +549,13 @@ function combat(ship) {
     ctx.globalAlpha = 1;
   }
   for (const bolt of ship.bolts) {
-    const t = bolt.age/ship.course.boltTime;
+    const t = bolt.age/bolt.duration;
     const impact = project(ship,{x:bolt.lane,y:0,z:ship.z});
     const x = lerp(bolt.from.x,impact.x,t);
     const y = lerp(bolt.from.y,impact.y,t);
     ctx.shadowColor = '#ff233b';
     ctx.shadowBlur = 16;
+    if (bolt.sniper) line('#ff284a',4,[bolt.from.x,bolt.from.y],[x,y]);
     polygon('#ff2048',[x,y-20],[x+10,y],[x,y+15],[x-10,y]);
     circle(x,y,5,'white');
     ctx.shadowBlur = 0;
@@ -551,21 +566,24 @@ function combat(ship) {
 
 function signals(ship) {
   if (!ship.bolts.length) label(ship.time.toFixed(1)+' s',200,65,15);
-  for (let i=0;i<3;i++) {
+  for (let i=0;i<ship.rules.shields;i++) {
     const x = 16+i*25;
     polygon(i<ship.shields?'#50ffe0':'#553756',[x,55],[x+21,55],[x+18,65],[x-3,65]);
   }
   const locking = ship.targets.some(t => t.launcher && charge(ship,t)>0);
   const charging = ship.targets.some(t => charge(ship,t)>0);
   const incoming = ship.missiles[0];
-  const warning = incoming ? 'SHOOT MISSILE  '+(flightTime-incoming.age).toFixed(1)+'s'
+  const sniper = ship.course.platform && ship.targets.some(t=>t.sniper && charge(ship,t)>0);
+  const warning = sniper ? 'SNIPER · MOVE' : incoming ? 'SHOOT MISSILE  '+(ship.missileTime-incoming.age).toFixed(1)+'s'
     : locking ? 'GUIDED MISSILE LOCK' : charging && !ship.bolts.length ? 'ENEMY LOCKING' :
-    ship.protection ? 'SHIELD HIT' : ship.next===ship.course.gates.length ? 'FINISH AHEAD' : '';
+    ship.protection ? 'SHIELD HIT' : ship.next===ship.gates.length ? 'FINISH AHEAD' : '';
   if (!ship.shields) label('NO SHIELD',55,87,15,'#ff8e9a');
   if (ship.queued || ship.missiles.length>1) label('PAIR',352,82,15,'#ffd994');
   if (warning) label(warning,200,102,19,'#ffb58f');
   if (ship.bolts.length) label('DODGE!',200,75,17,'#ffad94');
-  if (ship.flareWarning || ship.flare) {
+  if (ship.warning || ship.beam) {
+    label(ship.beam ? 'BEAM · STAY CLEAR' : 'CLEAR CENTER  '+ship.warning.toFixed(1)+'s',200,132,17,'#ffb8bc');
+  } else if (ship.flareWarning || ship.flare) {
     label(ship.flare ? 'SOLAR FLARE' : 'FLARE IN '+ship.flareWarning.toFixed(1)+'s',200,132,17,'#fff7a3');
   } else if (ship.pulse) {
     ctx.globalAlpha = Math.min(1,ship.pulse*3);
@@ -576,7 +594,7 @@ function signals(ship) {
 }
 
 export function draw(canvas,ship,input,active,grid) {
-  solarLabels = ship.course.solar;
+  solarLabels = ship.course.solar || ship.course.platform;
   const width = Math.round(canvas.clientWidth*Math.min(2,devicePixelRatio));
   if(canvas.width!==width) {
     canvas.width = width;
@@ -594,6 +612,10 @@ export function draw(canvas,ship,input,active,grid) {
     shade.addColorStop(1,'#09032100');
     ctx.fillStyle = shade;
     ctx.fillRect(0,0,400,180);
+  }
+  if (ship.course.platform) {
+    platform(ctx,ship,grid);
+    fragments(ctx,ship.shards);
   }
   scatterRing(ship.ringBurst);
   upcomingRings(ship);

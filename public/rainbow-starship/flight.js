@@ -1,3 +1,5 @@
+import { cannon, moveSniper, fieldHit } from './platform.js';
+import { modes } from './difficulty.js';
 export const finish = 600;
 export const targetTime = 60;
 export const gates = [
@@ -27,13 +29,18 @@ export const boltRange = 38;
 export const flightTime = 3.4;
 export const launchRange = 42;
 
-export function launch(course=firstLight,carry=0) {
+export function launch(course=firstLight,carry=0,difficulty='Hard') {
+  const rules = modes[difficulty];
   return {
+    difficulty,rules,missileTime:flightTime/rules.projectile,
+    boltTime:course.boltTime/rules.projectile,reload:course.reload/rules.fire,
+    gates:course.gates.map(g => ({...g,radius:g.radius*rules.size})),
     finish:course.finish ?? finish,targetTime:course.targetTime ?? targetTime,
+    cycle:0,warning:0,beam:false,beamCooldown:0,shards:null,
     damageTaken:0,plasma:0,queued:null,flare:0,flareWarning:0,flareIndex:0,
     course, carry, intercepted:0, missiles:[],
-    x:0, z:0, bank:0, speed:course.pace, time:0, countdown:3,
-    shields:3, protection:0, lost:false, twin:0, shot:0,
+    x:0, z:0, bank:0, speed:course.pace*rules.speed, time:0, countdown:3,
+    shields:rules.shields, protection:0, lost:false, twin:0, shot:0,
     next:0, passed:0, kills:0, notice:'', pulse:0,
     targets:course.enemies.map(enemy => ({...enemy, hp:enemy.armored ? 3 : 1, origin:enemy.x, height:enemy.y, destroyed:false, shots:0, cooldown:0})),
     bolts:[], bursts:[], ringBurst:null
@@ -47,9 +54,10 @@ export function score(ship) {
   const pace = ship.z === ship.finish && !ship.lost
     ? clamp(Math.floor(ship.targetTime-ship.time+1e-8)*10,0,300) : 0;
   const perfect = ship.course.solar && ship.z===ship.finish && !ship.lost &&
-    !ship.damageTaken && ship.passed===ship.course.gates.length &&
+    !ship.damageTaken && ship.passed===ship.gates.length &&
     ship.kills===ship.targets.length ? 1000 : 0;
-  return {rings,combat,pace,perfect,total:rings+combat+pace+perfect};
+  const base = rings+combat+pace+perfect;
+  return {rings,combat,pace,perfect,base,total:Math.round(base*ship.rules.points)};
 }
 
 // The camera trails the ship by 16 units and looks level from 8.5 units above it.
@@ -69,7 +77,7 @@ export function clearance(gate) {
 }
 
 function crossGate(ship,oldX,oldZ,dt) {
-  const gate = ship.course.gates[ship.next];
+  const gate = ship.gates[ship.next];
   if (!gate || ship.z < gate.z) return;
   // Each gate is consumed once. Interpolate at its plane even at full throttle.
   const fraction = (gate.z-oldZ)/(ship.z-oldZ);
@@ -80,20 +88,25 @@ function crossGate(ship,oldX,oldZ,dt) {
   ship.pulse = 1;
   ship.notice = 'MISSED';
   if (Math.abs(crossing-center.x) > clearance(gate)) return;
+  if (gate.field) {
+    damage(ship,1,true);
+    ship.notice = 'FIELD HIT';
+    return;
+  }
   ship.passed++;
   // Anchor the debris to the exact crossing, independent of later steering.
   ship.ringBurst = {...project({x:crossing,z:gate.z},center),radius:gate.radius*20,age:0,type:gate.type};
   ship.notice = 'RING +100';
   if (gate.type === 'shield') {
-    ship.notice = ship.shields < 3 ? 'SHIELD RESTORED +100' : 'SHIELD FULL +100';
-    ship.shields = Math.min(3,ship.shields+1);
+    ship.notice = ship.shields < ship.rules.shields ? 'SHIELD RESTORED +100' : 'SHIELD FULL +100';
+    ship.shields = Math.min(ship.rules.shields,ship.shields+1);
   }
   if (gate.type === 'plasma') {
-    ship.plasma = 8;
+    ship.plasma = 8*ship.rules.duration;
     ship.notice = 'PLASMA CANNON +100';
   }
   if (gate.type === 'power') {
-    ship.twin = 8;
+    ship.twin = 8*ship.rules.duration;
     ship.notice = 'TWIN FIRE +100';
   }
 }
@@ -128,11 +141,14 @@ function shoot(ship,input) {
       if (!plasma) { stopped = true; break; }
     }
     if (stopped) continue;
+    const gate = ship.gates[ship.next];
+    if (gate?.field && gate.z-ship.z<=100 &&
+        fieldHit(ship,gate,project(ship,gate),beam) && !plasma) continue;
     for (const target of ship.targets) {
       if (!visible(ship,target)) continue;
       const point = project(ship,target);
       const distance = Math.hypot(beam.x-point.x,beam.y-point.y);
-      if (distance > hullRadius(point.scale)+(plasma?10:0)) continue;
+      if (distance > hullRadius(point.scale)*(target.sniper ? .8 : 1)+(plasma?10:0)) continue;
       target.hp -= plasma ? 3 : 1;
       if (target.hp>0) {
         target.hitUntil = ship.time+.1;
@@ -148,18 +164,18 @@ function shoot(ship,input) {
 
 // Keep the missile on its launch flank until it passes below neutral aim.
 export function missilePoint(ship,missile) {
-  const t = clamp(missile.age/flightTime,0,1);
+  const t = clamp(missile.age/ship.missileTime,0,1);
   const side = Math.sign(missile.from.x-200);
   const follow = clamp((missile.lane-ship.x)*3,-28,28);
   const x = lerp(missile.from.x,200,t)+Math.sin(Math.PI*t)*(side*35+follow);
   return {x:clamp(x,35,365),y:lerp(missile.from.y,392,t),radius:23+9*t};
 }
 
-function damage(ship) {
-  if (ship.protection) return;
+function damage(ship,amount=1,environment=false) {
+  if (ship.lost || (!environment && ship.protection)) return;
   ship.damageTaken++;
-  ship.protection = 1;
-  if (ship.shields) ship.shields--;
+  if (!environment) ship.protection = 1;
+  if (ship.shields) ship.shields = Math.max(0,ship.shields-amount);
   else ship.lost = true;
 }
 
@@ -167,9 +183,10 @@ function damage(ship) {
 // once. Regular attackers can fire again while they remain in front.
 export function charge(ship,target) {
   if (!target.warning || !visible(ship,target)) return 0;
+  if (target.sniper) return target.shots ? 0 : target.lock || 0;
   if (target.shots) {
     if (target.launcher || target.shots>=2) return 0;
-    return 1-target.cooldown/ship.course.reload;
+    return 1-target.cooldown/ship.reload;
   }
   if (target.immediate) return 1;
   const range = target.launcher ? launchRange : boltRange;
@@ -184,9 +201,13 @@ function maneuver(ship,dt) {
     // current depth. The sight, weapons and renderer share the same position.
     const distance = target.z-ship.z;
     const {scale} = project(ship,target);
+    if (target.sniper) {
+      moveSniper(ship,target,dt,scale);
+      continue;
+    }
     const progress = 1-distance/(target.launcher ? 80 : 72);
     const ease = 1-(1-Math.min(1,progress*4))**2;
-    const wave = Math.sin(ship.time*(target.launcher ? 1.65 : ship.course.sweep)+target.z);
+    const wave = Math.sin(ship.time*ship.rules.motion*(target.launcher ? 1.65 : ship.course.sweep)+target.z);
     const side = Math.sign(target.origin) || 1;
     const flank = target.entry==='left' || target.entry==='right';
     const direction = flank ? (target.entry==='left' ? -1 : 1) : side;
@@ -197,7 +218,7 @@ function maneuver(ship,dt) {
     const offset = direction*reach + wave*28 - ship.x*3.5;
     const band = below ? 292 : 232-(target.height-13)*6;
     const screenX = clamp(lerp(startX,offset,ease),-158,158);
-    const screenY = lerp(startY,band+15*Math.cos(target.z+ship.time*2),ease);
+    const screenY = lerp(startY,band+15*Math.cos(target.z+ship.time*ship.rules.motion*2),ease);
     target.x = ship.x+screenX/scale;
     target.y = 8.5-(screenY-230)/scale;
   }
@@ -212,25 +233,30 @@ function attack(ship,dt) {
   for (const target of ship.targets) {
     if (charge(ship,target)<1) continue;
     target.shots++;
-    target.cooldown = ship.course.reload;
+    target.cooldown = ship.reload;
     const from = project(ship,target);
     const projectile = {from,lane:ship.x,age:0};
     if (target.launcher) {
       ship.missiles.push(projectile);
-      if (ship.course.solar) ship.queued = {at:ship.time+.9,from:{x:400-from.x,y:190}};
-    } else ship.bolts.push(projectile);
+      if (ship.course.solar) ship.queued = {at:ship.time+.9/ship.rules.fire,from:{x:400-from.x,y:190}};
+    } else {
+      projectile.sniper = target.sniper;
+      projectile.lane = target.lane ?? ship.x;
+      projectile.duration = target.sniper ? .5/ship.rules.projectile : ship.boltTime;
+      ship.bolts.push(projectile);
+    }
   }
   for (const bolt of ship.bolts) {
     bolt.age += dt;
-    if (bolt.age < ship.course.boltTime || ship.protection || Math.abs(ship.x-bolt.lane)>1.7) continue;
-    damage(ship);
+    if (bolt.age < (bolt.duration ?? ship.boltTime) || ship.protection || Math.abs(ship.x-bolt.lane)>(bolt.sniper ? 1.25 : 1.7)) continue;
+    damage(ship,bolt.sniper ? 2 : 1);
   }
   for (const missile of ship.missiles) {
     missile.age += dt;
-    if (missile.age >= flightTime) damage(ship);
+    if (missile.age >= ship.missileTime) damage(ship);
   }
-  ship.missiles = ship.missiles.filter(missile => missile.age < flightTime);
-  ship.bolts = ship.bolts.filter(bolt => bolt.age < ship.course.boltTime);
+  ship.missiles = ship.missiles.filter(missile => missile.age < ship.missileTime);
+  ship.bolts = ship.bolts.filter(bolt => bolt.age < (bolt.duration ?? ship.boltTime));
 }
 
 export function step(ship,input,dt) {
@@ -242,7 +268,7 @@ export function step(ship,input,dt) {
   }
   const oldX = ship.x;
   const oldZ = ship.z;
-  ship.speed = clamp(ship.speed + input.throttle*dt*.55, .65, 1.8);
+  ship.speed = clamp(ship.speed + input.throttle*dt*.55*ship.rules.speed, .65*ship.rules.speed, 1.8*ship.rules.speed);
   dt = Math.min(dt,(ship.finish-ship.z)/(ship.speed*10));
   ship.time += dt;
   ship.bank = lerp(ship.bank,input.steer,dt*22);
@@ -263,6 +289,11 @@ export function step(ship,input,dt) {
       ship.flareWarning = 0;
       ship.flareIndex++;
     } else if (remaining<=40) ship.flareWarning = remaining/(10*ship.speed);
+  }
+  if (ship.course.platform) {
+    cannon(ship,dt,damage);
+    if (ship.shards && (ship.shards.life-=dt)<=0) ship.shards = null;
+    if (ship.lost) return;
   }
   maneuver(ship,dt);
   crossGate(ship,oldX,oldZ,dt);
