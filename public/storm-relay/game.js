@@ -37,7 +37,7 @@ function unlock() {
 }
 function play(name) {
   if (!sound || !prefs.audio) return
-  const tones={splash:[340,95,.26],critical:[780,390,.18],fire:[530,135,.07],pop:[145,50,.14],drop:[450,850,.22],
+  const tones={bonus:[640,2400,.32],splash:[340,95,.26],critical:[780,390,.18],fire:[530,135,.07],pop:[145,50,.14],drop:[450,850,.22],
     catch:[580,1140,.15],safe:[410,1640,.37],life:[510,2040,.53],
     hit:[190,30,.46],pulse:[900,45,.42],warn:[720,190,.6]}
   const [from,to,length]=tones[name]
@@ -168,12 +168,27 @@ window.addEventListener('keyup',e=>{
   if(keys.delete(e.code) && e.key==='Shift' && mode==='play') pulse(game)
 })
 
-const narrow=matchMedia('(orientation:portrait) and (max-width:649px)')
+const portrait=matchMedia('(orientation:portrait)')
+function fitCamera() {
+  // Keep the entire altitude range visible. Only the horizontal field of view changes.
+  const screen=byId('screen')
+  const inFlight=document.body.classList.contains('playing')
+  const view=portrait.matches && inFlight
+    ? 2*Math.round(160*screen.clientWidth/Math.max(1,screen.clientHeight))
+    : portrait.matches && innerWidth<=900?clamp(Math.round(320*innerWidth/(innerHeight-248)),280,640):640
+  if(scene.width!==view) scene.width=view
+}
+new ResizeObserver(()=>{
+  fitCamera()
+  render(scene,game,clock,!document.body.classList.contains('playing'),prefs.reduce)
+  if(document.body.classList.contains('playing')) radar(byId('radar'),game,scene.width,prefs.reduce)
+}).observe(byId('screen'))
 function show(next) {
   clear()
   mode=next
   const menu=['menu','guide','options'].includes(mode)
   document.body.classList.toggle('playing',!menu)
+  updateBoost()
   byId('title').hidden=mode!=='menu'
   byId('settings').hidden=mode!=='menu'
   byId('pause').hidden=mode!=='play'
@@ -183,8 +198,7 @@ function show(next) {
   byId('controls').style.visibility=mode==='play'?'visible':'hidden'
   for(const id of ['guide','options']) byId(id).hidden=mode!==id && !(id==='options' && mode==='paused')
   byId('quit').hidden=mode!=='paused'
-  const view=!menu && narrow.matches?400:640
-  if(scene.width!==view) scene.width=view
+  fitCamera()
   render(scene,game,clock,menu,prefs.reduce)
   if(mode==='play') document.activeElement.blur()
 }
@@ -203,7 +217,7 @@ function start(level=0) {
   show('play')
   play('drop')
   if(!level) {
-    game.message='CATCH GOLD PODS AND DELIVER TO TEAL RINGS'
+    game.message='GOLD POD → TEAL DOCK'
     game.notice=3
   }
 }
@@ -238,14 +252,21 @@ byId('quit').onclick=()=>show('menu')
 window.addEventListener('blur',pause)
 window.addEventListener('pagehide',pause)
 document.addEventListener('visibilitychange',()=>{if(document.hidden) pause()})
-// Split-screen resizing can switch camera widths without any rotation.
-function refit() {
+portrait.addEventListener('change',()=>{
   pause()
   show(mode)
+})
+function updateBoost() {
+  const active=game.boost>0 && (mode==='play' || mode==='paused')
+  byId('best').hidden=active
+  byId('boost').hidden=!active
+  if(active) {
+    byId('boost').textContent=game.weapon+' '+Math.ceil(game.boost)+'s'
+    byId('boost').classList.toggle('triple',game.weapon==='Triple shot')
+  }
 }
-matchMedia('(orientation:portrait)').addEventListener('change',refit)
-narrow.addEventListener('change',refit)
 function hud() {
+  updateBoost()
   radar(byId('radar'),game,scene.width,prefs.reduce)
   byId('score').textContent=digits(game.score)
   byId('lives').textContent='LIVES '+game.lives

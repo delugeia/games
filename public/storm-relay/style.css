@@ -10,6 +10,11 @@ header button { font-size:24px }
 svg { width:24px }
 #fullscreen:not(.active) path:last-child, #fullscreen.active path:first-child { display:none }
 #best { margin-left:auto; color:#ffd66a; letter-spacing:.08em }
+#boost { margin-left:auto; color:#ff98db; text-transform:uppercase; text-align:center }
+#boost.triple { color:#c6a2ff }
+@media(max-width:400px) {
+  #boost { font-size:11px; max-width:84px }
+}
 @media(max-width:360px) {
   header { gap:0 }
   header a { padding:0 5px }
@@ -73,16 +78,40 @@ input { width:20px; height:20px; accent-color:#50ffdb }
   #overlay { position:fixed; padding:8px }
   #status { font-size:11px }
 }
-@media(orientation:portrait) and (max-width:900px) {
-  .actions { position:static; transform:none; margin:24px auto; min-width:60%; gap:16px }
-  h1 { width:96%; left:2%; top:5% }
-  #controls { height:min(28dvh,200px) }
+@media(orientation:portrait) {
+  /* Let the flight area take all the space between the instruments and thumbs. */
+  body { font-size:clamp(12px,2.8vw,18px) }
+  body.playing { height:100dvh }
+  .playing main {
+    flex:1; min-height:0; width:100%; margin:0;
+    display:grid; grid-template-rows:auto minmax(0,1fr) auto auto;
+  }
+  .playing #screen { min-height:0 }
+  .playing #scene { position:absolute; inset:0; height:100% }
+  header { flex:none }
+  #hud { padding:6px 3%; background:#0b1330; border-top:1px solid #28355d }
+  #radar { height:38px; width:48% }
+  #hud>div { width:26% }
+  #status { padding:5px 3%; font-size:clamp(11px,2.7vw,17px); background:#0b1330; border-bottom:1px solid #35416b }
+  #controls { height:clamp(126px,20dvh,206px); background:linear-gradient(#101a3b,#070d23) }
+  #stick { width:clamp(94px,min(27vw,17dvh),144px); height:auto; aspect-ratio:1; left:40%; box-shadow:inset 0 0 20px #59e8ff22 }
+  #controls button { font-size:clamp(12px,3.3vw,17px) }
+  #fire { width:clamp(76px,min(22vw,14dvh),120px); height:auto; aspect-ratio:1; bottom:14%; right:6%; box-shadow:inset 0 0 0 5px #130f2c66 }
+  #pulse { width:clamp(54px,min(16vw,10dvh),84px); height:auto; aspect-ratio:1; bottom:46%; right:calc(9% + clamp(76px,min(22vw,14dvh),120px)) }
   #status span { max-width:34% }
-  #overlay { position:fixed }
+  #overlay { position:fixed; padding:8px }
 }
-@media(orientation:portrait) and (max-width:649px) {
-  /* The narrower flight camera has a 5:4 aspect ratio. Leave both thumbs room. */
-  .playing main { width:min(100%,calc((100dvh - 142px - min(28dvh,200px) - env(safe-area-inset-bottom) - env(safe-area-inset-top))*1.25)) }
+@media(orientation:portrait) and (max-height:520px) {
+  #controls { height:100px }
+  #stick { width:84px }
+  #fire { width:68px; bottom:10% }
+  #pulse { width:48px; right:calc(9% + 68px) }
+  .playing #screen { width:min(100%,calc((100dvh - 250px - env(safe-area-inset-bottom) - env(safe-area-inset-top))*2)); justify-self:center }
+}
+@media(orientation:portrait) and (max-width:900px) {
+  main { width:100% }
+  .actions { position:static; transform:none; margin:24px auto; min-width:60%; gap:16px }
+  h1 { width:96%; left:2%; top:10% }
 }
 @media (any-pointer:coarse) and (min-height:521px) and (orientation:landscape), (max-width:740px) and (min-height:521px) and (orientation:landscape) {
   .playing main { width:min(100%,calc((100dvh - 288px - env(safe-area-inset-bottom) - env(safe-area-inset-top))*2)) }

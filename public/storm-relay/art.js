@@ -159,13 +159,41 @@ function station(x,s,t) {
   }
   if(s.off || s.warn) label(s.off?'OFFLINE':'! ! !',x,240,color)
 }
+const bonusColor=weapon=>weapon==='Rapid fire'?'#ff66be':'#b38aff'
+function bonusRing(ring,x,t) {
+  const y=Math.round(ring.y), color=bonusColor(ring.weapon)
+  ctx.save()
+  ctx.globalAlpha=Math.min(1,.5+ring.left/4)
+  disk(x,y,17,color+'40')
+  disk(x,y,14,ink)
+  disk(x,y,13,color)
+  disk(x,y,11,white)
+  disk(x,y,10,'#211743')
+  if(ring.weapon==='Rapid fire') {
+    for(let i=0;i<7;i++) {
+      box(x-i*.8,y-7+i,5,1,white)
+      box(x-1-i*.65,y+1+i,Math.max(1,6-i*.8),1,white)
+    }
+    box(x-5,y-1,11,2,white)
+  } else {
+    for(let i=-1;i<=1;i++) for(let j=0;j<5;j++) box(x-5+j*2,y+i*(2+j),2,2,white)
+  }
+  for(let i=0;i<5;i++) {
+    const angle=t*1.8+i*1.257
+    const u=x+16*Math.cos(angle),v=y+16*Math.sin(angle)
+    const size=2+Math.round(Math.sin(t*6+i*3))
+    box(u-size,v,size*2+1,1,white)
+    box(u,v-size,1,size*2+1,white)
+  }
+  ctx.restore()
+}
 export function render(canvas,g,t,menu,reduced) {
   ctx=canvas.getContext('2d')
   ctx.imageSmoothingEnabled=false
   const w=canvas.width, p=g.pilot
   const sx=x=>Math.round(w/2+distance(p.x,x))
   if(reduced) t=0
-  ctx.drawImage(sky,Math.round((w-800)/2),0)
+  ctx.drawImage(sky,Math.round(Math.min(0,w*.78-570,(w-800)/2)),0)
   banks.forEach((bank,i)=>{
     const x=-Math.floor((menu?t*(i+1)*1.7:reduced?0:p.x*800/width*(i<2?1:2))%800)
     ctx.drawImage(bank,x,0)
@@ -188,8 +216,13 @@ export function render(canvas,g,t,menu,reduced) {
     }
   }
   for(const s of g.stations) station(sx(s.x),s,t)
+  for(const ring of g.rings) bonusRing(ring,sx(ring.x),t)
   for(const e of g.enemies) {
     const x=sx(e.x)
+    // Give narrow screens advance warning before a drone crosses the visible edge.
+    if(w<400 && !e.stun && ((x<0 && x>-64) || (x>w && x<w+64))) {
+      label(x<0?'›':'‹',x<0?6:w-6,clamp(e.y+5,14,277),red,15)
+    }
     if(e.aim && !e.stun) {
       for(let i=12;i<440;i+=9) box(x+i*e.aim,e.y,4,1,red)
     }
@@ -223,7 +256,7 @@ export function render(canvas,g,t,menu,reduced) {
   }
   for(const s of g.shots) {
     const x=sx(s.x)
-    if(s.friendly) box(x-6,s.y,12,2,cyan)
+    if(s.friendly) box(x-6,s.y,12,2,s.weapon?bonusColor(s.weapon):cyan)
     else {
       if(!s.mine) {
         const dir=Math.sign(s.vx)
@@ -270,7 +303,7 @@ export function render(canvas,g,t,menu,reduced) {
     if(x<17 || x>w-17) label(x<17?'◀':'▶',clamp(x,12,w-12),y,color,17)
     else if(!p.dead && !target.water && !target.plunging) label(p.cargo?'DOCK':target.claw?'FIRE':'CATCH',x,Math.max(11,y-24),color,9)
   }
-  if(g.notice>0) label(g.message,w/2,g.pods.some(c=>c.water)?17:312,gold,12)
+  if(g.notice>0) label(g.message,w/2,g.pods.some(c=>c.water)?17:312,gold,Math.min(12,w/(g.message.length*.65)))
   else if(!g.level && g.time<3) label('FLY TO THE GOLD CAPSULE',w/2,312,gold,11)
 }
 export function objective(g) {
@@ -285,6 +318,7 @@ export function radar(canvas,g,view,reduced) {
   ctx.clearRect(0,0,w,36)
   box(w/2-view*w/width/2,0,view*w/width,36,'#72eaff25')
   for(const s of g.stations) box(xOf(s.x)-5,30,10,4,s.off?red:s.warn?gold:cyan)
+  for(const ring of g.rings) label('○',xOf(ring.x),ring.y/10+5,bonusColor(ring.weapon),16)
   for(const e of g.enemies) {
     const glyph={claw:'∨',jet:'›',heavy:'H',layer:'×',hunter:'▲'}[e.type]
     label(glyph,xOf(e.x),e.y/10+6,e.stun?cyan:e.type==='hunter'?'#ff95fa':'#ff7586',13)

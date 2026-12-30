@@ -27,6 +27,7 @@ export function flight(level=0, previous={}) {
     level,stage,time:0,score,startScore:score,lives:previous.lives ?? 3,
     total:previous.total ?? 0,safe:0,lost:0,pulses:2,result:'',
     count:stage.times.length,damaged:false,bonuses:[],killsLeft:stage.roster.length*2,
+    kills:0,rings:[],weapon:'',boost:0,
     pilot:{x:0,y:145,vx:0,vy:0,dir:1,shield:0,dead:0,reload:0,hp:previous.pilot?.hp || 5},
     stations:[192,960].map(x=>({x,y:247,field:0})),
     schedule:stage.times.map((at,i)=>({at,x:wrap([148,655,1310,420,1100,40,855,250,1200,580][i]+level*155)})),
@@ -82,11 +83,30 @@ function removeDrone(g,e,credit) {
     pod.y=Math.max(24,pod.y)
   }
   effect(g,e,'blast')
+  // Alternate pickups starting with the second shootdown. Ramming never earns one.
+  if(credit && ++g.kills%4===2) {
+    const weapon=g.kills%8===2?'Rapid fire':'Triple shot'
+    g.rings.push({x:e.x,y:clamp(e.y,30,260),weapon,left:8})
+  }
   if(credit && g.killsLeft>0) {
     g.killsLeft--
     award(g,bounty[e.type])
   }
   g.sounds.push('pop')
+}
+function pickups(g,dt) {
+  const p=g.pilot
+  g.boost=Math.max(0,g.boost-dt)
+  if(!g.boost) g.weapon=''
+  g.rings=g.rings.filter(ring=>{
+    ring.left-=dt
+    if(ring.left<=0) return false
+    if(p.dead || Math.hypot(distance(p.x,ring.x),p.y-ring.y)>21) return true
+    g.weapon=ring.weapon
+    g.boost=10
+    tell(g,g.weapon.toUpperCase()+'  +10s','bonus')
+    return false
+  })
 }
 function damage(g,amount) {
   const p=g.pilot
@@ -104,6 +124,8 @@ function damage(g,amount) {
     p.cargo=null
   }
   effect(g,p,'blast')
+  g.weapon=''
+  g.boost=0
   p.dead=1
   p.vx=p.vy=0
   tell(g,'AIRCRAFT LOST','hit')
@@ -124,8 +146,11 @@ function steer(g,input,dt) {
   p.y=clamp(p.y+p.vy*dt,22,267)
   p.reload-=dt
   if (input.fire && p.reload<=0) {
-    g.shots.push({x:p.x,y:p.y+3,vx:p.dir*490,life:0.86,friendly:true})
-    p.reload=0.15
+    const velocities=g.weapon==='Triple shot'?[-105,0,105]:[0]
+    for(const vy of velocities) {
+      g.shots.push({x:p.x,y:p.y+3,vx:p.dir*490,vy,life:0.86,friendly:true,weapon:g.weapon})
+    }
+    p.reload=g.weapon==='Rapid fire'?0.075:0.15
     g.sounds.push('fire')
   }
 }
@@ -281,6 +306,7 @@ function projectiles(g,dt) {
     s.x=wrap(s.x+s.vx*dt)
     s.life-=dt
     if(s.friendly) {
+      s.y+=(s.vy??0)*dt
       const e=g.enemies.find(e=>!e.gone && near(e,s,18,11))
       if(!e) continue
       s.life=0
@@ -314,6 +340,7 @@ export function step(g,input,dt) {
   })
   launch(g)
   steer(g,input,dt)
+  pickups(g,dt)
   drones(g,dt)
   if(!g.result) projectiles(g,dt)
   rescue(g,dt)
